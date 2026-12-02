@@ -3,6 +3,7 @@ import { AppError } from '../../lib/errors.js';
 import type { ReviewsRepository } from '../reviews/reviews.repository.js';
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
 import { buildReviewContext, DEFAULT_CONTEXT_TOKEN_BUDGET } from './qa-context.js';
+import { selectEvidence, type QaEvidence } from './qa-evidence.js';
 import { qaModelResponseSchema, type QaModel, type QaOutcome } from './qa-model.js';
 import {
   buildSystemPrompt as defaultBuildSystemPrompt,
@@ -27,7 +28,11 @@ export interface QaAnswer {
   /** Distinct reviews the target has (duplicates from repeated ingestion removed). */
   reviewCount: number;
   /** How much of the dataset the answer was based on, so the UI can say so when trimmed. */
-  context: { reviewsUsed: number; truncated: boolean };
+  context: { reviewsUsed: number; truncated: boolean }; /**
+   * Verified reviews supporting a grounded answer. Empty for every other
+   * outcome. Built from persisted rows, never from model-supplied text.
+   */
+  evidence: QaEvidence[];
 }
 
 const AI_UNAVAILABLE_MESSAGE =
@@ -61,6 +66,7 @@ export function createQaService({
             'This target has no ingested reviews yet. Ingest reviews before asking questions.',
           reviewCount: 0,
           context: { reviewsUsed: 0, truncated: false },
+          evidence: [],
         };
       }
 
@@ -77,6 +83,7 @@ export function createQaService({
             'This target has saved reviews, but none fit the current question context. Please try again later.',
           reviewCount: context.availableReviews,
           context: { reviewsUsed: 0, truncated: true },
+          evidence: [],
         };
       }
       if (context.truncated) {
@@ -112,11 +119,23 @@ export function createQaService({
         throw new AppError('AI_SERVICE_UNAVAILABLE', AI_UNAVAILABLE_MESSAGE);
       }
 
+      // Only reviews actually sent for this question may be cited: they are this
+      // owned target's persisted rows, so no other target's or user's review can appear.
+      const suppliedIds = new Set(context.reviews.map((review) => review.id));
+      const evidence = selectEvidence(
+        parsed.data,
+        rows.filter((row) => suppliedIds.has(row.id)),
+        logger,
+        target.id,
+      );
+
       return {
         target: summary,
-        ...parsed.data,
+        outcome: parsed.data.outcome,
+        answer: parsed.data.answer,
         reviewCount: context.availableReviews,
         context: { reviewsUsed: context.reviews.length, truncated: context.truncated },
+        evidence,
       };
     },
   };

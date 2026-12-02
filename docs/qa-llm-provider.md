@@ -32,7 +32,7 @@ The model sits behind the `QaModel` interface (`apps/api/src/modules/qa/qa-model
 
 | Request / result | Response |
 | --- | --- |
-| `{ "question": "…" }`, 1–1,000 characters | `200` with `{ data: { target, outcome, answer, reviewCount, context } }` |
+| `{ "question": "…" }`, 1–1,000 characters | `200` with `{ data: { target, outcome, answer, reviewCount, context, evidence } }` |
 | Empty, too long, or extra fields such as `ownerId` | `400 VALIDATION_FAILED` |
 | Signed out | `401 UNAUTHENTICATED` |
 | Missing target, another user's target, or a malformed ID | `404 NOT_FOUND` (the model is never called) |
@@ -40,6 +40,8 @@ The model sits behind the `QaModel` interface (`apps/api/src/modules/qa/qa-model
 | Gemini error, timeout, rate limit, blocked prompt, or unusable answer | `503 AI_SERVICE_UNAVAILABLE` |
 
 Request and response schemas are shared in `packages/shared/src/qa.ts`.
+
+Grounded answers include verified supporting reviews in `evidence`.
 
 ## Switching models or providers
 

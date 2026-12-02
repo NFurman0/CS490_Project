@@ -41,8 +41,25 @@ export const RESPONSE_SCHEMA = {
       type: 'STRING',
       description: 'The answer, or a short explanation of the limitation or refusal, for the user.',
     },
+    evidence: {
+      type: 'ARRAY',
+      description:
+        'For grounded_answer, 2 to 5 supplied reviews supporting the answer; otherwise empty.',
+      maxItems: 5,
+      items: {
+        type: 'OBJECT',
+        properties: {
+          reviewId: { type: 'STRING', description: 'The exact id of a supplied review.' },
+          quote: {
+            type: 'STRING',
+            description: "A short phrase copied word for word from that review's text.",
+          },
+        },
+        required: ['reviewId', 'quote'],
+      },
+    },
   },
-  required: ['outcome', 'answer'],
+  required: ['outcome', 'answer', 'evidence'],
 } as const;
 
 export type GeminiErrorKind = 'timeout' | 'network' | 'http' | 'blocked' | 'empty' | 'invalid_json';

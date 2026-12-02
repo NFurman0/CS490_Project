@@ -671,6 +671,55 @@ describe('TargetWorkspacePage', () => {
       expect(api.post).toHaveBeenCalledTimes(1);
     });
 
+    it('shows supporting reviews under a grounded answer', async () => {
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+      api.post.mockResolvedValueOnce({
+        target: { id: target.id, name: target.name, platform: 'google_maps' },
+        outcome: 'grounded_answer',
+        answer: 'Customers praise the espresso.',
+        reviewCount: 12,
+        context: { reviewsUsed: 12, truncated: false },
+        evidence: [
+          {
+            reviewId: 'r1',
+            excerpt: 'Best espresso in town',
+            excerptTruncated: false,
+            rating: 5,
+            reviewerName: 'Sam',
+            publishedAt: null,
+            reviewUrl: null,
+          },
+        ],
+      });
+
+      renderPage();
+      await askAbout('What do customers like?');
+
+      const response = await screen.findByRole('region', { name: 'ReviewLens response' });
+      const supporting = within(response).getByRole('region', { name: 'Supporting reviews' });
+      expect(supporting).toHaveTextContent('“Best espresso in town”');
+      expect(supporting).toHaveTextContent('Sam');
+    });
+
+    it('shows no supporting reviews with a refusal', async () => {
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+      api.post.mockResolvedValueOnce({
+        target: { id: target.id, name: target.name, platform: 'google_maps' },
+        outcome: 'out_of_scope_refusal',
+        answer: 'I can only answer questions about these reviews.',
+        reviewCount: 12,
+        context: { reviewsUsed: 12, truncated: false },
+        evidence: [],
+      });
+
+      renderPage();
+      await askAbout('What is the weather?');
+
+      await screen.findByRole('region', { name: 'ReviewLens response' });
+      expect(screen.queryByRole('region', { name: 'Supporting reviews' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/couldn’t match this answer/)).not.toBeInTheDocument();
+    });
+
     it('does not show an answer that belongs to a different target', async () => {
       api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
       api.post.mockResolvedValueOnce({
