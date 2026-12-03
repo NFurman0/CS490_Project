@@ -130,6 +130,13 @@ function createInMemoryPersistence() {
       const found = targetRows.get(targetId);
       return found && found.ownerId === ownerId ? found : null;
     },
+    async rename(ownerId, targetId, name) {
+      const target = await this.findById(ownerId, targetId);
+      if (!target) return null;
+      const renamed = { ...target, name };
+      targetRows.set(targetId, renamed);
+      return renamed;
+    },
     async deleteById(ownerId, targetId) {
       const found = targetRows.get(targetId);
       if (!found || found.ownerId !== ownerId) return { count: 0 };

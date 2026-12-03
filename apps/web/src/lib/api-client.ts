@@ -18,6 +18,7 @@ export class ApiError extends Error {
 export interface ApiClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
+  patch<T>(path: string, body: unknown): Promise<T>;
 }
 
 export interface ApiClientOptions {
@@ -38,7 +39,7 @@ export function createApiClient({
 }: ApiClientOptions): ApiClient {
   async function request<T>(
     path: string,
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PATCH',
     requestBody?: unknown,
   ): Promise<T> {
     const token = await getToken();
@@ -76,5 +77,6 @@ export function createApiClient({
   return {
     get: <T>(path: string) => request<T>(path, 'GET'),
     post: <T>(path: string, body: unknown) => request<T>(path, 'POST', body),
+    patch: <T>(path: string, body: unknown) => request<T>(path, 'PATCH', body),
   };
 }

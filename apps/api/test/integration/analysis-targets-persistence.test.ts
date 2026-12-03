@@ -113,6 +113,66 @@ describe.skipIf(!hasTestDatabase)('AnalysisTarget persistence', () => {
     expect(JSON.stringify(denied.body)).not.toContain(target.sourceUrl);
   });
 
+  it('renames only the display name and keeps the owned target and its reviews intact', async () => {
+    const target = await targetsRepository.create(ownerAId, {
+      ...validTargetInput,
+      platform: ReviewPlatform.GOOGLE_MAPS,
+    });
+    const review = await prisma.review.create({
+      data: { targetId: target.id, text: 'Good pizza', rating: 4 },
+    });
+    const asOwner = createTargetsApp({
+      as: ownerAClerkUserId,
+      validateSourceUrl: async () => true,
+    });
+    const renamed = await request(asOwner)
+      .patch(`/api/analysis-targets/${target.id}`)
+      .send({ name: '  My lunch spots  ' })
+      .expect(200);
+    expect(renamed.body.data).toMatchObject({
+      id: target.id,
+      name: 'My lunch spots',
+      sourceUrl: target.sourceUrl,
+    });
+    expect(await targetsRepository.findById(ownerAId, target.id)).toEqual({
+      ...target,
+      name: 'My lunch spots',
+    });
+    expect(await prisma.review.findMany({ where: { targetId: target.id } })).toEqual([review]);
+    const recent = await request(asOwner).get('/api/analysis-targets/recent').expect(200);
+    expect(recent.body.data[0]).toMatchObject({ id: target.id, name: 'My lunch spots' });
+  });
+
+  it('rejects invalid rename requests and protects another owner’s analysis', async () => {
+    const target = await targetsRepository.create(ownerAId, {
+      ...validTargetInput,
+      platform: ReviewPlatform.GOOGLE_MAPS,
+    });
+    const as = (identity: string | null) =>
+      createTargetsApp({ as: identity, validateSourceUrl: async () => true });
+    const path = `/api/analysis-targets/${target.id}`;
+    for (const body of [
+      { name: '  ' },
+      { name: 'x'.repeat(201) },
+      { name: 'Valid', sourceUrl: 'https://example.com' },
+      { name: 'Valid', ownerId: ownerBId },
+    ]) {
+      await request(as(ownerAClerkUserId)).patch(path).send(body).expect(400);
+    }
+    const rename = { name: 'New name' };
+    await request(as(null)).patch(path).send(rename).expect(401);
+    const denied = await request(as(ownerBClerkUserId)).patch(path).send(rename).expect(404);
+    const missing = await request(as(ownerBClerkUserId))
+      .patch(`/api/analysis-targets/${randomUUID()}`)
+      .send(rename)
+      .expect(404);
+    expect(denied.body.error).toMatchObject({
+      code: 'NOT_FOUND',
+      message: missing.body.error.message,
+    });
+    expect(await targetsRepository.findById(ownerAId, target.id)).toEqual(target);
+  });
+
   it('denies another user a delete and leaves the target intact', async () => {
     const target = await targetsRepository.create(ownerAId, {
       name: "Joe's Pizza",

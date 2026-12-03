@@ -31,6 +31,14 @@ export function getAnalysisTarget(
   return client.get(`/api/analysis-targets/${encodeURIComponent(targetId)}`);
 }
 
+export function renameAnalysisTarget(
+  client: ApiClient,
+  targetId: string,
+  name: string,
+): Promise<AnalysisTargetSummary> {
+  return client.patch(`/api/analysis-targets/${encodeURIComponent(targetId)}`, { name });
+}
+
 export function listRecentAnalysisTargets(client: ApiClient): Promise<AnalysisTargetSummary[]> {
   return client.get('/api/analysis-targets/recent');
 }

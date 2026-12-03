@@ -24,3 +24,5 @@ export const createAnalysisTargetSchema = z
   .strict();
 
 export type CreateAnalysisTargetInput = z.infer<typeof createAnalysisTargetSchema>;
+
+export const renameAnalysisTargetSchema = createAnalysisTargetSchema.pick({ name: true });

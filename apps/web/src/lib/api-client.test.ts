@@ -65,6 +65,21 @@ describe('createApiClient', () => {
     expect(init?.body).toBe(JSON.stringify({ name: 'Place' }));
   });
 
+  it('patches the selected resource with the signed-in session', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, { data: { name: 'Lunch' } }),
+    );
+    const path = '/api/analysis-targets/target-1';
+    await expect(clientWith(fetchImpl).patch(path, { name: 'Lunch' })).resolves.toEqual({
+      name: 'Lunch',
+    });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('http://localhost:3000' + path);
+    expect(init?.method).toBe('PATCH');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-123');
+    expect(init?.body).toBe(JSON.stringify({ name: 'Lunch' }));
+  });
+
   it('preserves structured field errors for validation feedback', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse(400, {
