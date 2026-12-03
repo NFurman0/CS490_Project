@@ -18,6 +18,20 @@ export interface QaEvidence {
   reviewUrl: string | null;
 }
 
+/**
+ * A review relevant to a grounded answer. The API builds every field from the
+ * persisted review. `cited` marks reviews also quoted as supporting evidence.
+ */
+export interface QaRelevantReview {
+  reviewId: string;
+  text: string;
+  rating: number;
+  reviewerName: string | null;
+  publishedAt: string | null;
+  reviewUrl: string | null;
+  cited: boolean;
+}
+
 export interface QaAnswer {
   target: { id: string; name: string; platform: string };
   outcome: QaOutcome;
@@ -26,6 +40,8 @@ export interface QaAnswer {
   context: { reviewsUsed: number; truncated: boolean };
   /** Supporting reviews for a grounded answer; empty for other outcomes. */
   evidence?: QaEvidence[];
+  /** Every review relevant to a grounded answer, quoted ones first; empty otherwise. */
+  relevantReviews?: QaRelevantReview[];
 }
 
 export function askQuestion(

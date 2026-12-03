@@ -357,6 +357,50 @@ body {
   margin-top: var(--space-2);
 }
 
+.qa-relevant {
+  margin-top: var(--space-2);
+}
+
+.qa-relevant-toggle {
+  font-size: 0.875em;
+}
+
+.qa-relevant-list {
+  max-height: 28em;
+  overflow-y: auto;
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-1) 0 0;
+  list-style: none;
+}
+
+.qa-relevant-item {
+  padding: var(--space-1) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.qa-relevant-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.qa-relevant-badge {
+  display: inline-block;
+  margin-bottom: 0.25em;
+  padding: 0.05em 0.5em;
+  border-radius: 999px;
+  background: #e8efff;
+  color: var(--color-primary-hover);
+  font-size: 0.75em;
+  font-weight: 600;
+}
+
+.review-meta {
+  margin: 0.25em 0 0;
+  color: var(--color-muted);
+  font-size: 0.875em;
+}
+
 .workspace-panel h2 {
   margin-top: 0;
 }

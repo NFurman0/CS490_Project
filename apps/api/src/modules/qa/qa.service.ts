@@ -4,6 +4,7 @@ import type { ReviewsRepository } from '../reviews/reviews.repository.js';
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
 import { buildReviewContext, DEFAULT_CONTEXT_TOKEN_BUDGET } from './qa-context.js';
 import { selectEvidence, type QaEvidence } from './qa-evidence.js';
+import { selectRelevantReviews, type QaRelevantReview } from './qa-relevant.js';
 import { qaModelResponseSchema, type QaModel, type QaOutcome } from './qa-model.js';
 import {
   buildSystemPrompt as defaultBuildSystemPrompt,
@@ -33,6 +34,11 @@ export interface QaAnswer {
    * outcome. Built from persisted rows, never from model-supplied text.
    */
   evidence: QaEvidence[];
+  /**
+   * Every verified review relevant to a grounded answer, quoted evidence first.
+   * Empty for every other outcome. Built from persisted rows.
+   */
+  relevantReviews: QaRelevantReview[];
 }
 
 const AI_UNAVAILABLE_MESSAGE =
@@ -67,6 +73,7 @@ export function createQaService({
           reviewCount: 0,
           context: { reviewsUsed: 0, truncated: false },
           evidence: [],
+          relevantReviews: [],
         };
       }
 
@@ -84,6 +91,7 @@ export function createQaService({
           reviewCount: context.availableReviews,
           context: { reviewsUsed: 0, truncated: true },
           evidence: [],
+          relevantReviews: [],
         };
       }
       if (context.truncated) {
@@ -122,9 +130,12 @@ export function createQaService({
       // Only reviews actually sent for this question may be cited: they are this
       // owned target's persisted rows, so no other target's or user's review can appear.
       const suppliedIds = new Set(context.reviews.map((review) => review.id));
-      const evidence = selectEvidence(
+      const suppliedRows = rows.filter((row) => suppliedIds.has(row.id));
+      const evidence = selectEvidence(parsed.data, suppliedRows, logger, target.id);
+      const relevantReviews = selectRelevantReviews(
         parsed.data,
-        rows.filter((row) => suppliedIds.has(row.id)),
+        suppliedRows,
+        evidence,
         logger,
         target.id,
       );
@@ -136,6 +147,7 @@ export function createQaService({
         reviewCount: context.availableReviews,
         context: { reviewsUsed: context.reviews.length, truncated: context.truncated },
         evidence,
+        relevantReviews,
       };
     },
   };

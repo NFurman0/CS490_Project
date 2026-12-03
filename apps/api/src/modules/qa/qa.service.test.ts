@@ -415,6 +415,7 @@ describe('Q&A orchestration (deterministic harness)', () => {
         reviewCount: 2,
         context: { reviewsUsed: 2, truncated: false },
         evidence: [],
+        relevantReviews: [],
       });
     },
   );
@@ -580,6 +581,94 @@ describe('supporting evidence', () => {
       outcome: 'grounded_answer',
       answer: 'Yes.',
       evidence: [{ reviewId: 'r1', quote: 'x', reviewerName: 'Fabricated Name' }],
+    });
+
+    const error = await captureAppError(service.ask(OWNER, TARGET_ID, 'Question?'));
+
+    expect(error.code).toBe('AI_SERVICE_UNAVAILABLE');
+  });
+});
+
+describe('relevant reviews', () => {
+  const dataset = [
+    review('r1', 'The oat latte is excellent.', 5),
+    review('r2', 'Wi-Fi drops often.', 2),
+    review('r3', 'The Wi-Fi is unreliable in the afternoon.', 3),
+    review('r4', 'Great scones.', 5),
+  ];
+
+  it('returns the wider set of relevant reviews from stored rows, quoted ones first', async () => {
+    const { fake, service } = setup(dataset);
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'Several reviewers complain about the Wi-Fi.',
+      evidence: [{ reviewId: 'r2', quote: 'Wi-Fi drops often' }],
+      relevantReviewIds: ['r2', 'r3'],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'Any complaints about the Wi-Fi?');
+
+    expect(result.relevantReviews).toEqual([
+      expect.objectContaining({ reviewId: 'r2', text: 'Wi-Fi drops often.', cited: true }),
+      expect.objectContaining({
+        reviewId: 'r3',
+        text: 'The Wi-Fi is unreliable in the afternoon.',
+        rating: 3,
+        reviewerName: 'Sam',
+        cited: false,
+      }),
+    ]);
+  });
+
+  it('ignores a relevant ID that was not in the context sent to the model', async () => {
+    const { fake, service } = setup(dataset);
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'People like the scones.',
+      relevantReviewIds: ['r4', 'review-from-another-user'],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'What do people like?');
+
+    expect(result.relevantReviews.map((item) => item.reviewId)).toEqual(['r4']);
+  });
+
+  it('only lists reviews that fit the trimmed context, not every saved review', async () => {
+    const many = Array.from({ length: 6 }, (_, i) =>
+      review(`m${i}`, `${i} ${'x'.repeat(400)}`, (i % 5) + 1),
+    );
+    const { fake, service } = setup(many, 300);
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'Mixed.',
+      relevantReviewIds: many.map((r) => r.id),
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'Summarize.');
+
+    const supplied = fake.lastRequest().reviews.map((r) => r.id);
+    expect(result.relevantReviews.map((item) => item.reviewId)).toEqual(supplied);
+  });
+
+  it('returns no relevant reviews with insufficient evidence', async () => {
+    const { fake, service } = setup(dataset);
+    fake.respondWith({
+      outcome: 'insufficient_evidence',
+      answer: 'The reviews do not mention parking.',
+      relevantReviewIds: ['r1'],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'Is parking safe?');
+
+    expect(result.relevantReviews).toEqual([]);
+  });
+
+  it('treats relevant review IDs with the wrong shape as an unusable response', async () => {
+    const { fake, service } = setup(dataset);
+    fake.returnMalformed({
+      outcome: 'grounded_answer',
+      answer: 'Yes.',
+      relevantReviewIds: [{ reviewId: 'r1', text: 'fabricated review text' }],
     });
 
     const error = await captureAppError(service.ask(OWNER, TARGET_ID, 'Question?'));
