@@ -24,7 +24,7 @@ function renderPage() {
 }
 
 function fillValidForm() {
-  fireEvent.change(screen.getByLabelText(/Target name/), {
+  fireEvent.change(screen.getByLabelText(/Analysis name/), {
     target: { value: validInput.name },
   });
   fireEvent.change(screen.getByLabelText(/Google Maps place URL/), {
@@ -39,12 +39,12 @@ describe('CreateTargetPage', () => {
 
   it('validates required fields as the user types and disables creation until valid', () => {
     renderPage();
-    const submit = screen.getByRole('button', { name: 'Create Target' });
+    const submit = screen.getByRole('button', { name: 'Save analysis' });
 
     expect(submit).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Target name/), { target: { value: '  ' } });
+    fireEvent.change(screen.getByLabelText(/Analysis name/), { target: { value: '  ' } });
     expect(screen.getByText('Enter a name for this target.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Target name/), { target: { value: 'Place' } });
+    fireEvent.change(screen.getByLabelText(/Analysis name/), { target: { value: 'Place' } });
     expect(screen.queryByText('Enter a name for this target.')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Google Maps place URL/), {
@@ -64,12 +64,12 @@ describe('CreateTargetPage', () => {
     renderPage();
     fillValidForm();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Target' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save analysis' }));
 
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith('/api/analysis-targets', validInput);
     });
-    expect(await screen.findByRole('heading', { name: 'Target created' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Analysis saved' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent("Joe's Pizza is saved to your account");
     expect(screen.getByRole('link', { name: 'Open target workspace' })).toHaveAttribute(
       'href',
@@ -79,6 +79,9 @@ describe('CreateTargetPage', () => {
       'href',
       validInput.sourceUrl,
     );
+
+    fireEvent.change(screen.getByLabelText(/Analysis name/), { target: { value: 'Next study' } });
+    expect(screen.queryByRole('heading', { name: 'Analysis saved' })).not.toBeInTheDocument();
   });
 
   it('shows the server source-validation message below the URL field', async () => {
@@ -90,10 +93,10 @@ describe('CreateTargetPage', () => {
     renderPage();
     fillValidForm();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Target' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save analysis' }));
 
     expect(await screen.findByText('Enter a Google Maps place or share link.')).toBeInTheDocument();
-    expect(screen.queryByText('Target created')).not.toBeInTheDocument();
+    expect(screen.queryByText('Analysis saved')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Please check the highlighted fields.');
   });
 
@@ -113,9 +116,9 @@ describe('CreateTargetPage', () => {
     renderPage();
     fillValidForm();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Target' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save analysis' }));
 
-    const pendingButton = screen.getByRole('button', { name: 'Creating target…' });
+    const pendingButton = screen.getByRole('button', { name: 'Saving analysis…' });
     expect(pendingButton).toBeDisabled();
     expect(screen.getByRole('status')).toHaveTextContent('Saving your target…');
     expect(api.post).toHaveBeenCalledTimes(1);
@@ -126,6 +129,6 @@ describe('CreateTargetPage', () => {
       platform: 'google_maps',
       createdAt: '2026-11-08T12:00:00.000Z',
     });
-    await screen.findByText('Target created');
+    await screen.findByText('Analysis saved');
   });
 });

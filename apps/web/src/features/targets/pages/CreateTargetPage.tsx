@@ -35,6 +35,7 @@ export function CreateTargetPage() {
   const isValid = createAnalysisTargetSchema.safeParse({ name, sourceUrl }).success;
 
   function updateField(field: FieldName, value: string) {
+    setCreatedTarget(null);
     if (field === 'name') setName(value);
     else setSourceUrl(value);
 
@@ -99,7 +100,7 @@ export function CreateTargetPage() {
             ✓
           </span>
           <div>
-            <h2>Target created</h2>
+            <h2>Analysis saved</h2>
             <p>
               <strong>{createdTarget.name}</strong> is saved to your account. You can create another
               target or open its workspace.
@@ -129,10 +130,9 @@ export function CreateTargetPage() {
 
         <div className="form-field">
           <label htmlFor="target-name">
-            Target name <span aria-hidden="true">*</span>
+            Analysis name <span aria-hidden="true">*</span>
           </label>
           <input
-            autoComplete="organization"
             className="form-input"
             id="target-name"
             maxLength={200}
@@ -149,7 +149,7 @@ export function CreateTargetPage() {
             </p>
           ) : (
             <p className="field-hint" id="target-name-hint">
-              Choose a name you’ll recognize later.
+              This name will appear in your sidebar.
             </p>
           )}
         </div>
@@ -207,7 +207,7 @@ export function CreateTargetPage() {
             disabled={!isValid || isSubmitting}
             type="submit"
           >
-            {isSubmitting ? 'Creating target…' : 'Create Target'}
+            {isSubmitting ? 'Saving analysis…' : 'Save analysis'}
           </button>
           <p>Your target is private to your account.</p>
         </div>

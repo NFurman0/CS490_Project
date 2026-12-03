@@ -118,10 +118,10 @@ describe('RecentTargets', () => {
     expect(await screen.findByText('Your targets will appear here.')).toBeInTheDocument();
   });
 
-  it('refreshes the recent list after a target is successfully created', async () => {
+  it('shows the user-chosen analysis name in the sidebar linked to its saved ID', async () => {
     const createdTarget = {
       id: 'target-new',
-      name: 'New target',
+      name: 'Lunch break shortlist',
       platform: 'google_maps' as const,
       sourceUrl: 'https://maps.google.com/?cid=456',
       createdAt: '2026-01-02T00:00:00.000Z',
@@ -140,18 +140,21 @@ describe('RecentTargets', () => {
     expect(
       await within(recentTargets).findByText('Your targets will appear here.'),
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Target name/), {
+    fireEvent.change(screen.getByLabelText(/Analysis name/), {
       target: { value: createdTarget.name },
     });
     fireEvent.change(screen.getByLabelText(/Google Maps place URL/), {
       target: { value: createdTarget.sourceUrl },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create Target' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save analysis' }));
 
-    expect(await screen.findByText('Target created')).toBeInTheDocument();
+    expect(await screen.findByText('Analysis saved')).toBeInTheDocument();
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledTimes(2);
-      expect(within(recentTargets).getByText('New target')).toBeInTheDocument();
+      expect(within(recentTargets).getByRole('link', { name: createdTarget.name })).toHaveAttribute(
+        'href',
+        `/analysis-targets/${createdTarget.id}`,
+      );
     });
   });
 });
