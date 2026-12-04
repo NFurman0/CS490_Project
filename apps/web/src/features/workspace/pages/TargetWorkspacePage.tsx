@@ -10,6 +10,7 @@ import { askQuestion, type QaAnswer } from '../../qa/api';
 import { RelevantReviews } from '../../qa/components/RelevantReviews';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
+import { ReviewBrowser } from '../../reviews/components/ReviewBrowser';
 import { getAnalysisTarget, type AnalysisTargetSummary } from '../../targets/api';
 import { ActiveTargetHeader } from '../../targets/components/ActiveTargetHeader';
 import { AnalysisNameActions } from '../../targets/components/AnalysisNameActions';
@@ -516,6 +517,17 @@ export function TargetWorkspacePage() {
                 </section>
               )}
             </section>
+            {/* Shown once the summary has loaded. Ingestion clears the summary, so
+                the browser remounts on page 1 and reads the refreshed dataset. */}
+            {currentWorkspace.summary && (
+              <div className="workspace-panel workspace-reviews">
+                <ReviewBrowser
+                  key={currentWorkspace.target.id}
+                  targetId={currentWorkspace.target.id}
+                  targetName={currentWorkspace.target.name}
+                />
+              </div>
+            )}
           </div>
         </>
       )}

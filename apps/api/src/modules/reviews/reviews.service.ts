@@ -1,5 +1,6 @@
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
 import type { ReviewsRepository } from './reviews.repository.js';
+import { pageReviewDataset } from './review-dataset.js';
 import { summarizeReviews } from './review-summary.js';
 
 export type ReviewTargetLookup = OwnedTargetLookup;
@@ -19,6 +20,17 @@ export function createReviewsService(targets: ReviewTargetLookup, reviews: Revie
       return {
         target: { id: target.id, name: target.name, platform: 'google_maps' as const },
         ...summarizeReviews(rows),
+      };
+    },
+    async dataset(ownerId: string, targetId: string, page: number, pageSize: number) {
+      // Same order as list(): prove ownership of the parent before reading reviews.
+      const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
+      const rows = await reviews.findByTarget(ownerId, target.id);
+      return {
+        target: { id: target.id, name: target.name, platform: 'google_maps' as const },
+        page,
+        pageSize,
+        ...pageReviewDataset(rows, page, pageSize),
       };
     },
   };
