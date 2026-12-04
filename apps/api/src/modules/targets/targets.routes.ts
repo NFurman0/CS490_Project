@@ -1,5 +1,5 @@
 import type { AnalysisTarget } from '@prisma/client';
-import { createAnalysisTargetSchema } from '@reviewlens/shared';
+import { createAnalysisTargetSchema, renameAnalysisTargetSchema } from '@reviewlens/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors.js';
@@ -48,6 +48,16 @@ export function createTargetsRouter(service: TargetsService) {
 
   router.get('/:targetId', async (req, res) => {
     const target = await service.getOwned(currentUser(req).id, targetIdFrom(req.params.targetId));
+    res.json({ data: toResponse(target) });
+  });
+
+  router.patch('/:targetId', async (req, res) => {
+    const { name } = renameAnalysisTargetSchema.parse(req.body);
+    const target = await service.renameOwned(
+      currentUser(req).id,
+      targetIdFrom(req.params.targetId),
+      name,
+    );
     res.json({ data: toResponse(target) });
   });
 

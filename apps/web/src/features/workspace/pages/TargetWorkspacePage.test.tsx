@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api-client';
 import { TargetWorkspacePage } from './TargetWorkspacePage';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 const reviewSummary = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock('../../../lib/api-context', () => ({
@@ -59,6 +59,7 @@ describe('TargetWorkspacePage', () => {
   beforeEach(() => {
     api.get.mockReset();
     api.post.mockReset();
+    api.patch.mockReset();
     reviewSummary.get.mockReset();
     reviewSummary.get.mockResolvedValue({
       target: { id: target.id, name: target.name, platform: 'google_maps' },
@@ -88,6 +89,44 @@ describe('TargetWorkspacePage', () => {
         question: 'What do customers like?',
       }),
     );
+  });
+
+  it('renames the loaded workspace while preserving its summary and current question', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.patch.mockResolvedValue({ ...target, name: 'Lunch spots' });
+    renderPage();
+    const question = await screen.findByRole('textbox', { name: 'Your question' });
+    fireEvent.change(question, { target: { value: 'How are the portions?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename analysis' }));
+    const name = screen.getByRole('textbox', { name: 'Analysis name' });
+    expect(name).toHaveValue(target.name);
+    fireEvent.change(name, { target: { value: '  ' } });
+    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    fireEvent.change(name, { target: { value: '  Lunch spots  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    expect(await screen.findByRole('heading', { name: 'Lunch spots' })).toBeInTheDocument();
+    expect(api.patch).toHaveBeenCalledWith('/api/analysis-targets/target-1', {
+      name: 'Lunch spots',
+    });
+    expect(question).toHaveValue('How are the portions?');
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      '4.3 out of 5',
+    );
+  });
+
+  it('keeps the saved name on a failed rename and lets the user cancel the draft', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+    api.patch.mockRejectedValue(new ApiError(503, 'Try again later.'));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename analysis' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Analysis name' }), {
+      target: { value: 'Edited' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again later.');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('heading', { name: target.name })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows zero and no rating for an empty saved dataset', async () => {
@@ -621,6 +660,15 @@ describe('TargetWorkspacePage', () => {
         within(response).getByRole('heading', { name: `Answer from ${target.name}’s reviews` }),
       ).toBeInTheDocument();
       expect(within(response).getByText('Customers praise the espresso.')).toBeInTheDocument();
+      api.patch.mockResolvedValueOnce({ ...target, name: 'Espresso study' });
+      fireEvent.click(screen.getByRole('button', { name: 'Rename analysis' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Analysis name' }), {
+        target: { value: 'Espresso study' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+      expect(await screen.findByRole('heading', { name: 'Espresso study' })).toBeInTheDocument();
+      expect(within(response).getByText('Customers praise the espresso.')).toBeInTheDocument();
+      expect(api.post).toHaveBeenCalledTimes(1);
     });
 
     it('does not show an answer that belongs to a different target', async () => {

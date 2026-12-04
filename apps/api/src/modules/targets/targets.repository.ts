@@ -25,6 +25,14 @@ export function createTargetsRepository(prisma: Pick<PrismaClient, 'analysisTarg
       });
     },
 
+    async rename(ownerId: string, targetId: string, name: string) {
+      const [target] = await prisma.analysisTarget.updateManyAndReturn({
+        where: { id: targetId, ownerId },
+        data: { name },
+      });
+      return target ?? null;
+    },
+
     deleteById(ownerId: string, targetId: string) {
       return prisma.analysisTarget.deleteMany({
         where: { id: targetId, ownerId },
