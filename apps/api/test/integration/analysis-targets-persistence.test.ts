@@ -338,6 +338,32 @@ describe.skipIf(!hasTestDatabase)('AnalysisTarget persistence', () => {
     });
   });
 
+  it('reopens a named analysis from the recent list with the same source, owner, and reviews', async () => {
+    const asOwner = createTargetsApp({
+      as: ownerAClerkUserId,
+      validateSourceUrl: async () => true,
+    });
+    const input = { ...validTargetInput, name: 'Late-night pizza study' };
+    const saved = await request(asOwner).post('/api/analysis-targets').send(input).expect(201);
+    const targetId = saved.body.data.id;
+    const review = await prisma.review.create({
+      data: { targetId, rating: 4, text: 'Open late on weekends.' },
+    });
+
+    const recent = await request(asOwner).get('/api/analysis-targets/recent').expect(200);
+    expect(recent.body.data).toHaveLength(1);
+    const [entry] = recent.body.data;
+    expect(entry).toMatchObject({ id: targetId, ...input });
+    const reopened = await request(asOwner).get(`/api/analysis-targets/${entry.id}`).expect(200);
+    expect(reopened.body.data).toMatchObject({ id: targetId, ...input });
+    await expect(
+      prisma.analysisTarget.findUniqueOrThrow({
+        where: { id: entry.id },
+        select: { ownerId: true, reviews: { select: { id: true } } },
+      }),
+    ).resolves.toEqual({ ownerId: ownerAId, reviews: [{ id: review.id }] });
+  });
+
   it('rejects unsupported place URLs and leaves the database unchanged', async () => {
     const app = createTargetsApp({
       as: 'clerk-invalid-target',
