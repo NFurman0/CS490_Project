@@ -483,4 +483,80 @@ describe.skipIf(!hasTestDatabase)('POST /api/analysis-targets/:targetId/qa (data
     expect(JSON.stringify(res.body)).not.toContain('429');
     expect(JSON.stringify(res.body)).not.toContain('RESOURCE_EXHAUSTED');
   });
+
+  describe('supporting evidence', () => {
+    it('cites real persisted reviews of the active target, with excerpts taken from stored text', async () => {
+      const seeded = await seedTargetWithReviews('clerk_a', 'Copper Kettle Cafe', cafeReviews);
+      const { app, fake } = appAs('clerk_a');
+      fake.respondWith((request) => ({
+        outcome: 'grounded_answer',
+        answer: 'Reviewers praise the latte and staff but mention slow service.',
+        evidence: [
+          {
+            reviewId: request.reviews[0]!.id,
+            quote: request.reviews[0]!.text.split(' ').slice(0, 4).join(' '),
+          },
+          { reviewId: request.reviews[2]!.id, quote: 'a quote the model made up' },
+        ],
+      }));
+
+      const res = await request(app)
+        .post(qaUrl(seeded.target.id))
+        .send({ question: 'What do customers like?' })
+        .expect(200);
+
+      const { evidence } = qaAnswerResponseSchema.parse(res.body).data;
+      expect(evidence).toHaveLength(2);
+      for (const item of evidence) {
+        const stored = await testPrisma.review.findUniqueOrThrow({ where: { id: item.reviewId } });
+        expect(stored.targetId).toBe(seeded.target.id);
+        expect(stored.text).toContain(item.excerpt);
+        expect(item.rating).toBe(stored.rating);
+      }
+      expect(JSON.stringify(res.body)).not.toContain('a quote the model made up');
+    });
+
+    it("never shows another user's review, even if the model cites its ID", async () => {
+      const otherUser = await seedTargetWithReviews('clerk_b', 'Rival Diner', [
+        { text: 'zebra-striped espresso cups are delightful', rating: 5 },
+      ]);
+      const seeded = await seedTargetWithReviews('clerk_a', 'Copper Kettle Cafe', cafeReviews);
+      const { app, fake } = appAs('clerk_a');
+      fake.respondWith((request) => ({
+        outcome: 'grounded_answer',
+        answer: 'Customers like it.',
+        evidence: [
+          { reviewId: otherUser.reviewIds[0]!, quote: 'zebra-striped espresso cups' },
+          { reviewId: request.reviews[0]!.id, quote: '' },
+        ],
+      }));
+
+      const res = await request(app)
+        .post(qaUrl(seeded.target.id))
+        .send({ question: 'What do customers like?' })
+        .expect(200);
+
+      expect(
+        res.body.data.evidence.map((item: { reviewId: string }) => item.reviewId),
+      ).not.toContain(otherUser.reviewIds[0]);
+      expect(JSON.stringify(res.body)).not.toContain('zebra-striped');
+    });
+
+    it('returns no evidence with a refusal', async () => {
+      const seeded = await seedTargetWithReviews('clerk_a', 'Copper Kettle Cafe', cafeReviews);
+      const { app, fake } = appAs('clerk_a');
+      fake.respondWith((request) => ({
+        outcome: 'out_of_scope_refusal',
+        answer: 'I can only answer questions about these reviews.',
+        evidence: [{ reviewId: request.reviews[0]!.id, quote: '' }],
+      }));
+
+      const res = await request(app)
+        .post(qaUrl(seeded.target.id))
+        .send({ question: 'What is the capital of France?' })
+        .expect(200);
+
+      expect(res.body.data.evidence).toEqual([]);
+    });
+  });
 });

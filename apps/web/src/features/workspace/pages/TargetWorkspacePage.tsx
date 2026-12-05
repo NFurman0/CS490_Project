@@ -7,6 +7,7 @@ import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE, ingestionMessageFor } from '../../../lib/errors';
 import { getLatestIngestionRun, startIngestionRun } from '../../ingestion/api';
 import { askQuestion, type QaAnswer } from '../../qa/api';
+import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { getAnalysisTarget, type AnalysisTargetSummary } from '../../targets/api';
 import { ActiveTargetHeader } from '../../targets/components/ActiveTargetHeader';
@@ -501,6 +502,9 @@ export function TargetWorkspacePage() {
                       Based on {currentQaAnswer.context.reviewsUsed} of{' '}
                       {currentQaAnswer.reviewCount} reviews.
                     </p>
+                  )}
+                  {currentQaAnswer.outcome === 'grounded_answer' && (
+                    <SupportingReviews evidence={currentQaAnswer.evidence ?? []} />
                   )}
                 </section>
               )}

@@ -27,12 +27,31 @@ export const QA_ANSWER_OUTCOMES = [
   'no_review_data',
 ] as const;
 
+/**
+ * A review supporting a grounded answer. Every field comes from the
+ * persisted Review row; `excerpt` is an exact substring of its text.
+ */
+export const qaEvidenceSchema = z.object({
+  reviewId: z.string(),
+  excerpt: z.string(),
+  excerptTruncated: z.boolean(),
+  quoteVerified: z.boolean(),
+  rating: z.number(),
+  reviewerName: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  reviewUrl: z.string().nullable(),
+});
+
+export type QaEvidence = z.infer<typeof qaEvidenceSchema>;
+
 export const qaAnswerSchema = z.object({
   target: z.object({ id: z.string(), name: z.string(), platform: z.string() }),
   outcome: z.enum(QA_ANSWER_OUTCOMES),
   answer: z.string(),
   reviewCount: z.number().int().nonnegative(),
   context: z.object({ reviewsUsed: z.number().int().nonnegative(), truncated: z.boolean() }),
+  /** Supporting reviews for a grounded answer, at most 5; empty for other outcomes. */
+  evidence: z.array(qaEvidenceSchema).max(5),
 });
 
 export const qaAnswerResponseSchema = z.object({ data: qaAnswerSchema });

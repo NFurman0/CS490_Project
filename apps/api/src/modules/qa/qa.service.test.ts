@@ -414,6 +414,7 @@ describe('Q&A orchestration (deterministic harness)', () => {
         answer: `Controlled ${outcome} text.`,
         reviewCount: 2,
         context: { reviewsUsed: 2, truncated: false },
+        evidence: [],
       });
     },
   );
@@ -495,5 +496,94 @@ describe('Q&A orchestration (deterministic harness)', () => {
     expect(error.code).toBe('NOT_FOUND');
     expect(findByTarget).not.toHaveBeenCalled();
     expect(fake.requests).toHaveLength(0);
+  });
+});
+
+describe('supporting evidence', () => {
+  it('returns verified evidence for a grounded answer, with metadata from the stored review', async () => {
+    const { fake, service } = setup();
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'Customers like the oat latte but complain about Wi-Fi.',
+      evidence: [
+        { reviewId: 'r1', quote: 'oat latte is excellent' },
+        { reviewId: 'r2', quote: 'Wi-Fi drops often' },
+      ],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'What do people think?');
+
+    expect(result.evidence).toEqual([
+      expect.objectContaining({
+        reviewId: 'r1',
+        excerpt: 'oat latte is excellent',
+        rating: 5,
+        reviewerName: 'Sam',
+      }),
+      expect.objectContaining({ reviewId: 'r2', excerpt: 'Wi-Fi drops often', rating: 2 }),
+    ]);
+  });
+
+  it('ignores a cited ID that was not in the context sent to the model', async () => {
+    const { fake, service, logger } = setup();
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'People love it.',
+      evidence: [
+        { reviewId: 'r1', quote: 'excellent' },
+        { reviewId: 'review-from-another-target', quote: 'invented praise' },
+      ],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'Is it good?');
+
+    expect(result.evidence.map((item) => item.reviewId)).toEqual(['r1']);
+    expect(JSON.stringify(result)).not.toContain('invented praise');
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('only cites reviews that fit the trimmed context, not every saved review', async () => {
+    const many = Array.from({ length: 6 }, (_, i) =>
+      review(`m${i}`, `${i} ${'x'.repeat(400)}`, (i % 5) + 1),
+    );
+    const { fake, service } = setup(many, 300);
+    fake.respondWith(() => ({
+      outcome: 'grounded_answer',
+      answer: 'Mixed.',
+      evidence: many.map((r) => ({ reviewId: r.id, quote: '' })),
+    }));
+
+    const result = await service.ask(OWNER, TARGET_ID, 'Summarize.');
+
+    const supplied = fake.lastRequest().reviews.map((r) => r.id);
+    expect(supplied.length).toBeLessThan(6);
+    expect(result.evidence.every((item) => supplied.includes(item.reviewId))).toBe(true);
+  });
+
+  it('returns a grounded answer without evidence when no citation can be verified', async () => {
+    const { fake, service } = setup();
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'People like the coffee.',
+      evidence: [{ reviewId: 'not-a-real-id', quote: 'coffee' }],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'What do people like?');
+
+    expect(result.outcome).toBe('grounded_answer');
+    expect(result.evidence).toEqual([]);
+  });
+
+  it('treats evidence with the wrong shape as an unusable response', async () => {
+    const { fake, service } = setup();
+    fake.returnMalformed({
+      outcome: 'grounded_answer',
+      answer: 'Yes.',
+      evidence: [{ reviewId: 'r1', quote: 'x', reviewerName: 'Fabricated Name' }],
+    });
+
+    const error = await captureAppError(service.ask(OWNER, TARGET_ID, 'Question?'));
+
+    expect(error.code).toBe('AI_SERVICE_UNAVAILABLE');
   });
 });

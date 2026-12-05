@@ -34,15 +34,32 @@ export interface QaModelRequest {
   question: string;
 }
 
+/**
+ * A review the model says supports its answer. The supplied review's ID and
+ * a short quote. Both are untrusted claims so `selectEvidence` checks them against the
+ * persisted reviews before anything is shown to the user.
+ */
+export const citedEvidenceSchema = z
+  .object({
+    reviewId: z.string().trim().min(1).max(100),
+    quote: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+
 /** The structured answer every adapter must return. Validated before the app uses it. */
 export const qaModelResponseSchema = z
   .object({
     outcome: z.enum(QA_OUTCOMES),
     answer: z.string().trim().min(1),
+    // Optional for adapters and fakes; only grounded answers are expected to cite.
+    evidence: z.array(citedEvidenceSchema).max(50).default([]),
   })
   .strict();
 
-export type QaModelResponse = z.infer<typeof qaModelResponseSchema>;
+/** What an adapter returns. `evidence` may be omitted. */
+export type QaModelResponse = z.input<typeof qaModelResponseSchema>;
+/** The response after validation, with `evidence` always present. */
+export type ParsedQaModelResponse = z.output<typeof qaModelResponseSchema>;
 
 export interface QaModel {
   /** Answers one question. Throws on provider failure; the service handles it. */
