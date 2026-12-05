@@ -47,6 +47,8 @@ export function buildSystemPrompt(target: PromptTarget): string {
     // The app verifies every citation against the persisted reviews and
     // discards any ID or quote that doesn't match, so precise copying matters.
     `For "grounded_answer", list in "evidence" the 2 to 5 supplied reviews that best support the answer (fewer only if fewer support it). For each, give the review's exact "id" from the review data and a short "quote" copied word for word from that review's "text" (a phrase or sentence, at most 30 words). Never invent, paraphrase, or combine quotes, and never cite a review that does not support the answer. For any other outcome, "evidence" must be an empty array.`,
-    `Respond only with JSON: {"outcome": "grounded_answer" | "insufficient_evidence" | "out_of_scope_refusal", "answer": "<your answer>", "evidence": [{"reviewId": "<id>", "quote": "<exact words>"}]}.`,
+    // The wider set behind the answer, verified the same way as evidence.
+    `For "grounded_answer", also list in "relevantReviewIds" the exact "id" of every supplied review that is relevant to the answer, not only the best examples: include the reviews in "evidence" and every other review that discusses what the answer says. Do not include reviews that are unrelated to the answer. For any other outcome, "relevantReviewIds" must be an empty array.`,
+    `Respond only with JSON: {"outcome": "grounded_answer" | "insufficient_evidence" | "out_of_scope_refusal", "answer": "<your answer>", "evidence": [{"reviewId": "<id>", "quote": "<exact words>"}], "relevantReviewIds": ["<id>"]}.`,
   ].join('\n');
 }

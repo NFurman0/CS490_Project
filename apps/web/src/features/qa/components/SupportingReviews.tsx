@@ -1,30 +1,5 @@
+import { ReviewMeta } from '../../reviews/components/ReviewMeta';
 import type { QaEvidence } from '../api';
-
-/** Only https links are rendered, so a stored URL can never run script or open another scheme. */
-function safeReviewUrl(value: string | null): string | null {
-  if (!value) return null;
-  try {
-    return new URL(value).protocol === 'https:' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function formatReviewDate(value: string | null): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(date);
-}
-
-function formatRating(rating: number): string {
-  return Number.isInteger(rating) ? String(rating) : rating.toFixed(1);
-}
 
 /**
  * Representative reviews behind a grounded answer. Everything shown is
@@ -43,34 +18,21 @@ export function SupportingReviews({ evidence }: { evidence: readonly QaEvidence[
     <section className="qa-evidence" aria-label="Supporting reviews">
       <h4>Supporting reviews</h4>
       <ul>
-        {evidence.map((item) => {
-          const url = safeReviewUrl(item.reviewUrl);
-          const date = formatReviewDate(item.publishedAt);
-          return (
-            <li key={item.reviewId} className="qa-evidence-item">
-              <blockquote>
-                “{item.excerpt}
-                {item.excerptTruncated ? ' …' : ''}”
-              </blockquote>
-              <p className="qa-evidence-meta">
-                <span aria-label={`Rated ${formatRating(item.rating)} out of 5`}>
-                  ★ {formatRating(item.rating)}/5
-                </span>
-                {' · '}
-                {item.reviewerName ?? 'Anonymous reviewer'}
-                {date && ` · ${date}`}
-                {url && (
-                  <>
-                    {' · '}
-                    <a href={url} target="_blank" rel="noopener noreferrer">
-                      View on Google Maps
-                    </a>
-                  </>
-                )}
-              </p>
-            </li>
-          );
-        })}
+        {evidence.map((item) => (
+          <li key={item.reviewId} className="qa-evidence-item">
+            <blockquote>
+              “{item.excerpt}
+              {item.excerptTruncated ? ' …' : ''}”
+            </blockquote>
+            <ReviewMeta
+              className="qa-evidence-meta"
+              rating={item.rating}
+              reviewerName={item.reviewerName}
+              publishedAt={item.publishedAt}
+              reviewUrl={item.reviewUrl}
+            />
+          </li>
+        ))}
       </ul>
     </section>
   );

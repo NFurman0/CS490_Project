@@ -53,12 +53,15 @@ export const qaModelResponseSchema = z
     answer: z.string().trim().min(1),
     // Optional for adapters and fakes; only grounded answers are expected to cite.
     evidence: z.array(citedEvidenceSchema).max(50).default([]),
+    // Every supplied review relevant to a grounded answer, not just the best
+    // examples. Untrusted like `evidence`; `selectRelevantReviews` verifies each ID.
+    relevantReviewIds: z.array(z.string().trim().min(1).max(100)).max(1000).default([]),
   })
   .strict();
 
-/** What an adapter returns. `evidence` may be omitted. */
+/** What an adapter returns. `evidence` and `relevantReviewIds` may be omitted. */
 export type QaModelResponse = z.input<typeof qaModelResponseSchema>;
-/** The response after validation, with `evidence` always present. */
+/** The response after validation, with `evidence` and `relevantReviewIds` always present. */
 export type ParsedQaModelResponse = z.output<typeof qaModelResponseSchema>;
 
 export interface QaModel {

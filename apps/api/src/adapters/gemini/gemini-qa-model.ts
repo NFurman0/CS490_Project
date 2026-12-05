@@ -58,8 +58,14 @@ export const RESPONSE_SCHEMA = {
         required: ['reviewId', 'quote'],
       },
     },
+    relevantReviewIds: {
+      type: 'ARRAY',
+      description:
+        'For grounded_answer, the id of every supplied review relevant to the answer, including those in evidence; otherwise empty.',
+      items: { type: 'STRING', description: 'The exact id of a supplied review.' },
+    },
   },
-  required: ['outcome', 'answer', 'evidence'],
+  required: ['outcome', 'answer', 'evidence', 'relevantReviewIds'],
 } as const;
 
 export type GeminiErrorKind = 'timeout' | 'network' | 'http' | 'blocked' | 'empty' | 'invalid_json';

@@ -126,7 +126,16 @@ describe('createGeminiQaModel', () => {
     const { generationConfig } = sent().body;
     expect(generationConfig.responseMimeType).toBe('application/json');
     expect(generationConfig.responseSchema.properties.outcome.enum).toEqual([...QA_OUTCOMES]);
-    expect(generationConfig.responseSchema.required).toEqual(['outcome', 'answer', 'evidence']);
+    expect(generationConfig.responseSchema.required).toEqual([
+      'outcome',
+      'answer',
+      'evidence',
+      'relevantReviewIds',
+    ]);
+    expect(generationConfig.responseSchema.properties.relevantReviewIds).toMatchObject({
+      type: 'ARRAY',
+      items: { type: 'STRING' },
+    });
     expect(generationConfig.responseSchema.properties.evidence.items.required).toEqual([
       'reviewId',
       'quote',

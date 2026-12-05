@@ -559,4 +559,83 @@ describe.skipIf(!hasTestDatabase)('POST /api/analysis-targets/:targetId/qa (data
       expect(res.body.data.evidence).toEqual([]);
     });
   });
+
+  describe('relevant reviews', () => {
+    const wifiReviews = [
+      { text: 'Wi-Fi drops constantly; impossible to work here.', rating: 2 },
+      { text: 'Lovely latte, but the Wi-Fi kept disconnecting.', rating: 3 },
+      { text: 'The Wi-Fi was slow all afternoon.', rating: 2 },
+      { text: 'Fantastic scones and friendly staff.', rating: 5 },
+    ];
+
+    it('returns every relevant review as its stored row from the active target', async () => {
+      const seeded = await seedTargetWithReviews('clerk_a', 'Copper Kettle Cafe', wifiReviews);
+      const { app, fake } = appAs('clerk_a');
+      fake.respondWith((modelRequest) => {
+        const wifi = modelRequest.reviews.filter((review) => review.text.includes('Wi-Fi'));
+        return {
+          outcome: 'grounded_answer',
+          answer: 'Several reviewers complain about unreliable Wi-Fi.',
+          evidence: [{ reviewId: wifi[0]!.id, quote: 'Wi-Fi' }],
+          relevantReviewIds: wifi.map((review) => review.id),
+        };
+      });
+
+      const res = await request(app)
+        .post(qaUrl(seeded.target.id))
+        .send({ question: 'Are there complaints about the Wi-Fi?' })
+        .expect(200);
+
+      const { relevantReviews, evidence } = qaAnswerResponseSchema.parse(res.body).data;
+      expect(relevantReviews).toHaveLength(3);
+      expect(relevantReviews[0]).toMatchObject({ reviewId: evidence[0]!.reviewId, cited: true });
+      for (const item of relevantReviews) {
+        const stored = await testPrisma.review.findUniqueOrThrow({ where: { id: item.reviewId } });
+        expect(stored.targetId).toBe(seeded.target.id);
+        expect(item.text).toBe(stored.text);
+        expect(item.rating).toBe(stored.rating);
+      }
+      expect(JSON.stringify(relevantReviews)).not.toContain('scones');
+    });
+
+    it("never lists another user's review, even if the model returns its ID", async () => {
+      const otherUser = await seedTargetWithReviews('clerk_b', 'Rival Diner', [
+        { text: 'zebra-striped espresso cups are delightful', rating: 5 },
+      ]);
+      const seeded = await seedTargetWithReviews('clerk_a', 'Copper Kettle Cafe', wifiReviews);
+      const { app, fake } = appAs('clerk_a');
+      fake.respondWith((modelRequest) => ({
+        outcome: 'grounded_answer',
+        answer: 'Customers mention the Wi-Fi.',
+        relevantReviewIds: [otherUser.reviewIds[0]!, modelRequest.reviews[0]!.id],
+      }));
+
+      const res = await request(app)
+        .post(qaUrl(seeded.target.id))
+        .send({ question: 'What do customers say about the Wi-Fi?' })
+        .expect(200);
+
+      const ids = res.body.data.relevantReviews.map((item: { reviewId: string }) => item.reviewId);
+      expect(ids).not.toContain(otherUser.reviewIds[0]);
+      expect(ids).toHaveLength(1);
+      expect(JSON.stringify(res.body)).not.toContain('zebra-striped');
+    });
+
+    it('returns no relevant reviews with a refusal', async () => {
+      const seeded = await seedTargetWithReviews('clerk_a', 'Copper Kettle Cafe', wifiReviews);
+      const { app, fake } = appAs('clerk_a');
+      fake.respondWith((modelRequest) => ({
+        outcome: 'out_of_scope_refusal',
+        answer: 'I can only answer questions about these reviews.',
+        relevantReviewIds: modelRequest.reviews.map((review) => review.id),
+      }));
+
+      const res = await request(app)
+        .post(qaUrl(seeded.target.id))
+        .send({ question: 'Write a Python sorting algorithm.' })
+        .expect(200);
+
+      expect(res.body.data.relevantReviews).toEqual([]);
+    });
+  });
 });

@@ -701,6 +701,50 @@ describe('TargetWorkspacePage', () => {
       expect(supporting).toHaveTextContent('Sam');
     });
 
+    it('lets the user expand every review relevant to a grounded answer', async () => {
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+      const reviewFields = { rating: 4, reviewerName: 'Sam', publishedAt: null, reviewUrl: null };
+      api.post.mockResolvedValueOnce({
+        target: { id: target.id, name: target.name, platform: 'google_maps' },
+        outcome: 'grounded_answer',
+        answer: 'Several reviewers praise the espresso.',
+        reviewCount: 12,
+        context: { reviewsUsed: 12, truncated: false },
+        evidence: [
+          {
+            reviewId: 'r1',
+            excerpt: 'Best espresso in town',
+            excerptTruncated: false,
+            quoteVerified: true,
+            ...reviewFields,
+          },
+        ],
+        relevantReviews: [
+          { reviewId: 'r1', text: 'Best espresso in town.', cited: true, ...reviewFields },
+          {
+            reviewId: 'r2',
+            text: 'The espresso is rich and smooth.',
+            cited: false,
+            ...reviewFields,
+          },
+        ],
+      });
+
+      renderPage();
+      await askAbout('What do customers like?');
+
+      const response = await screen.findByRole('region', { name: 'ReviewLens response' });
+      expect(
+        within(response).queryByText('The espresso is rich and smooth.'),
+      ).not.toBeInTheDocument();
+      fireEvent.click(
+        within(response).getByRole('button', { name: 'Show all 2 relevant reviews' }),
+      );
+      const relevant = within(response).getByRole('region', { name: 'Relevant reviews' });
+      expect(relevant).toHaveTextContent('The espresso is rich and smooth.');
+      expect(relevant).toHaveTextContent('Quoted above');
+    });
+
     it('shows no supporting reviews with a refusal', async () => {
       api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
       api.post.mockResolvedValueOnce({
@@ -718,6 +762,7 @@ describe('TargetWorkspacePage', () => {
       await screen.findByRole('region', { name: 'ReviewLens response' });
       expect(screen.queryByRole('region', { name: 'Supporting reviews' })).not.toBeInTheDocument();
       expect(screen.queryByText(/couldn’t match this answer/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Relevant reviews' })).not.toBeInTheDocument();
     });
 
     it('does not show an answer that belongs to a different target', async () => {
