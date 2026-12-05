@@ -1,0 +1,166 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReviewDatasetPage } from '@reviewlens/shared';
+import { LoadingState } from '../../../components/ui/LoadingState';
+import { ApiError } from '../../../lib/api-client';
+import { useApi } from '../../../lib/api-context';
+import { FALLBACK_MESSAGE } from '../../../lib/errors';
+import { getReviewDataset } from '../api';
+import { ReviewMeta } from './ReviewMeta';
+
+interface ReviewBrowserProps {
+  targetId: string;
+  targetName: string;
+}
+
+type PageResult =
+  { requestKey: string; data: ReviewDatasetPage } | { requestKey: string; error: string };
+
+function rangeLabel({ page, pageSize, totalCount, reviews }: ReviewDatasetPage): string {
+  const first = (page - 1) * pageSize + 1;
+  const last = first + reviews.length - 1;
+  const noun = totalCount === 1 ? 'review' : 'reviews';
+  return `Showing ${first}–${last} of ${totalCount} ${noun}`;
+}
+
+/**
+ * Every review in the active analysis's current saved dataset, one
+ * page at a time, newest first. The API supplies the distinct dataset, so the
+ * total here matches the review summary. Everything shown is stored data.
+ */
+export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
+  const client = useApi();
+  const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterLoad = useRef(false);
+  const [page, setPage] = useState(1);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<PageResult | null>(null);
+  // The last page shown stays visible (but inert) while the next one loads.
+  const [shown, setShown] = useState<{ targetId: string; data: ReviewDatasetPage } | null>(null);
+  const requestKey = `${targetId}:${page}:${attempt}`;
+
+  useEffect(() => {
+    let active = true;
+    getReviewDataset(client, targetId, page).then(
+      (data) => {
+        if (!active) return;
+        setResult({ requestKey, data });
+        setShown({ targetId, data });
+      },
+      (error: unknown) => {
+        if (!active) return;
+        setResult({
+          requestKey,
+          error: error instanceof ApiError ? error.message : FALLBACK_MESSAGE,
+        });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [client, targetId, page, requestKey]);
+
+  const current = result?.requestKey === requestKey ? result : null;
+  const isLoading = !current;
+  const error = current && 'error' in current ? current.error : null;
+  const data = shown?.targetId === targetId ? shown.data : null;
+
+  useEffect(() => {
+    // After Previous/Next, start the reader at the top of the new page.
+    if (current && 'data' in current && focusAfterLoad.current) {
+      focusAfterLoad.current = false;
+      headingRef.current?.focus();
+    }
+  }, [current]);
+
+  function goTo(nextPage: number) {
+    focusAfterLoad.current = true;
+    // Asking again for the page already requested (after an error) retries it.
+    if (nextPage === page) setAttempt((n) => n + 1);
+    else setPage(nextPage);
+  }
+
+  return (
+    <section className="review-browser" aria-labelledby={headingId}>
+      <h2 id={headingId} ref={headingRef} tabIndex={-1}>
+        All saved reviews
+      </h2>
+      <p className="field-hint">
+        Every review in {targetName}’s current dataset, newest first. These are the same reviews
+        used for the summary and Q&A.
+      </p>
+
+      {isLoading && !data && <LoadingState label="Loading saved reviews…" />}
+
+      {error && (
+        <div className="review-browser-error">
+          <p className="form-error-summary" role="alert">
+            {error}
+          </p>
+          <button className="button" type="button" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {data && data.totalCount === 0 && (
+        <p>No saved reviews yet. Start ingestion to collect reviews for {targetName}.</p>
+      )}
+
+      {data && data.totalCount > 0 && data.reviews.length === 0 && (
+        <p>
+          This page has no reviews.{' '}
+          <button className="button" type="button" onClick={() => goTo(1)}>
+            Go to the first page
+          </button>
+        </p>
+      )}
+
+      {data && data.reviews.length > 0 && (
+        <>
+          <p className="review-browser-range" aria-live="polite">
+            {rangeLabel(data)}
+          </p>
+          <ol className="review-browser-list" aria-busy={isLoading} aria-labelledby={headingId}>
+            {data.reviews.map((review) => (
+              <li className="review-browser-item" key={review.id}>
+                <ReviewMeta
+                  rating={review.rating}
+                  reviewerName={review.reviewerName}
+                  publishedAt={review.publishedAt}
+                  reviewUrl={review.reviewUrl}
+                />
+                <p className="review-browser-text">{review.text}</p>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+
+      {data && data.totalPages > 1 && data.reviews.length > 0 && (
+        <nav className="review-browser-pages" aria-label="Review pages">
+          <button
+            className="button"
+            type="button"
+            disabled={isLoading || data.page <= 1}
+            onClick={() => goTo(data.page - 1)}
+          >
+            Previous
+          </button>
+          <span>
+            Page {data.page} of {data.totalPages}
+          </span>
+          {isLoading && <span className="field-hint">Loading…</span>}
+          <button
+            className="button"
+            type="button"
+            disabled={isLoading || data.page >= data.totalPages}
+            onClick={() => goTo(data.page + 1)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
+    </section>
+  );
+}

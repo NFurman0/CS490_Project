@@ -1,5 +1,10 @@
 import type { Review } from '@prisma/client';
-import { type ReviewResponse } from '@reviewlens/shared';
+import {
+  reviewDatasetQuerySchema,
+  type DatasetReview,
+  type ReviewDatasetPage,
+  type ReviewResponse,
+} from '@reviewlens/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors.js';
@@ -34,6 +39,18 @@ function toResponse(review: Review): ReviewResponse {
   };
 }
 
+/** Only the fields the browser shows: no metadata, target, or owner fields. */
+function toDatasetReview(review: Review): DatasetReview {
+  return {
+    id: review.id,
+    text: review.text,
+    rating: review.rating,
+    reviewerName: review.reviewerName,
+    publishedAt: review.publishedAt,
+    reviewUrl: review.reviewUrl,
+  };
+}
+
 export function createReviewsRouter(service: ReturnType<typeof createReviewsService>) {
   // The mount in server.ts is inside /api's authentication middleware.
   // mergeParams makes the target ID in that mount visible to this router.
@@ -42,6 +59,19 @@ export function createReviewsRouter(service: ReturnType<typeof createReviewsServ
     const targetId = targetIdFrom(req.params.targetId);
     const summary = await service.summary(currentUser(req).id, targetId);
     res.json({ data: summary });
+  });
+
+  router.get<{ targetId: string }>('/dataset', async (req, res) => {
+    const targetId = targetIdFrom(req.params.targetId);
+    const { page, pageSize } = reviewDatasetQuerySchema.parse(req.query);
+    const { rows, ...dataset } = await service.dataset(
+      currentUser(req).id,
+      targetId,
+      page,
+      pageSize,
+    );
+    const body: ReviewDatasetPage = { ...dataset, reviews: rows.map(toDatasetReview) };
+    res.json({ data: body });
   });
 
   router.get('/', async (req, res) => {
