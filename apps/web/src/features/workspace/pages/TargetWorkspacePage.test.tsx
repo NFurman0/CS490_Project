@@ -129,6 +129,27 @@ describe('TargetWorkspacePage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('saves a separate named copy with a link to its new workspace', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+    api.post.mockResolvedValueOnce({ ...target, id: 'copy-id', name: 'Second study' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as' }));
+    const submit = screen.getByRole('button', { name: 'Save copy' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Analysis name' }), {
+      target: { value: ' Second study ' },
+    });
+    fireEvent.click(submit);
+    expect(await screen.findByRole('link', { name: 'Open Second study' })).toHaveAttribute(
+      'href',
+      '/analysis-targets/copy-id',
+    );
+    expect(api.post).toHaveBeenCalledWith('/api/analysis-targets/target-1/copies', {
+      name: 'Second study',
+    });
+    expect(screen.getByRole('heading', { name: target.name })).toBeInTheDocument();
+  });
+
   it('shows zero and no rating for an empty saved dataset', async () => {
     reviewSummary.get.mockResolvedValueOnce(emptySummary);
     api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);

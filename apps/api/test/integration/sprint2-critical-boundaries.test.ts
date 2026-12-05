@@ -114,6 +114,7 @@ function createInMemoryPersistence() {
   const nextDate = () => new Date(Date.UTC(2026, 10, 18, 12, 0, ++clock));
 
   const targets: TargetsRepository = {
+    copy: vi.fn(),
     async create(ownerId, input) {
       const target: AnalysisTarget = {
         id: randomUUID(),

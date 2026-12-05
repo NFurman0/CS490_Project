@@ -61,6 +61,16 @@ export function createTargetsRouter(service: TargetsService) {
     res.json({ data: toResponse(target) });
   });
 
+  router.post('/:targetId/copies', async (req, res) => {
+    const { name } = renameAnalysisTargetSchema.parse(req.body);
+    const copy = await service.copyOwned(
+      currentUser(req).id,
+      targetIdFrom(req.params.targetId),
+      name,
+    );
+    res.status(201).json({ data: toResponse(copy) });
+  });
+
   router.delete('/:targetId', async (req, res) => {
     await service.deleteOwned(currentUser(req).id, targetIdFrom(req.params.targetId));
     res.status(204).end();

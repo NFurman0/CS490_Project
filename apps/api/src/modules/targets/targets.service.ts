@@ -8,6 +8,7 @@ export interface TargetsRepository extends OwnedTargetLookup {
   create(ownerId: string, target: NewAnalysisTarget): Promise<AnalysisTarget>;
   deleteById(ownerId: string, targetId: string): Promise<{ count: number }>;
   rename(ownerId: string, targetId: string, name: string): Promise<AnalysisTarget | null>;
+  copy(ownerId: string, targetId: string, name: string): Promise<AnalysisTarget | null>;
   findMany(ownerId: string, take?: number): Promise<AnalysisTarget[]>;
 }
 
@@ -54,6 +55,12 @@ export function createTargetsService({
       const target = await repository.rename(ownerId, targetId, name);
       if (!target) throw new AppError('NOT_FOUND', 'Analysis target not found.');
       return target;
+    },
+
+    async copyOwned(ownerId: string, targetId: string, name: string) {
+      const copy = await repository.copy(ownerId, targetId, name);
+      if (!copy) throw new AppError('NOT_FOUND', 'Analysis target not found.');
+      return copy;
     },
 
     async deleteOwned(ownerId: string, targetId: string) {

@@ -23,6 +23,7 @@ function createService(validateSourceUrl: (sourceUrl: string) => Promise<boolean
     findMany: vi.fn(async () => []),
     findById: vi.fn(async () => null),
     rename: vi.fn(async () => null),
+    copy: vi.fn(),
     deleteById: vi.fn(async () => ({ count: 0 })),
   };
   return { service: createTargetsService({ repository, validateSourceUrl }), repository };
