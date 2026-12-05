@@ -127,7 +127,7 @@ A `succeeded` run without a warning still does not mean every review at the plac
 
 ## Current scope and remaining checks
 
-The current schema has six application models/tables: `User`/`users`, `AnalysisTarget`/`analysis_targets`, `IngestionRun`/`ingestion_runs`, `Review`/`reviews`, `QaExchange`/`qa_exchanges`, and `QaExchangeReview`/`qa_exchange_reviews`. A user owns targets; each target owns its runs, reviews, and Q&A exchanges. Q&A exchange review references must point to reviews on that same target. Deleting a target cascades to those children. The `20261109120000_reviews` migration adds review storage and `PERSISTENCE_ERROR`; `20261204185700_qa_history` adds Q&A history.
+The current schema has six application models/tables: `User`/`users`, `AnalysisTarget`/`analysis_targets`, `IngestionRun`/`ingestion_runs`, `Review`/`reviews`, `QaExchange`/`qa_exchanges`, and `QaExchangeReview`/`qa_exchange_reviews`. A user owns targets; each target owns its runs, reviews, and Q&A exchanges. Q&A exchange review references must point to reviews on that same target. Deleting a target cascades to those children. The `20261109120000_reviews` migration adds review storage and `PERSISTENCE_ERROR`; `20261204185700_qa_history` adds Q&A history; `20261205053500_qa_ask_order` ensures questions retain submission order.
 
 Normalization filters unusable text/ratings before saving. The review repository inserts the batch and marks its running ingestion attempt succeeded in one transaction; `reviewCount` comes from the inserted-row count. Review reads check ownership in the service and scope by owner in SQL. See the [repository file guide](repository-file-guide.md) for the implementation map.
 

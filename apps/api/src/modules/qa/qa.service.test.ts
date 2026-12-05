@@ -7,6 +7,7 @@ import {
 } from '../../../test/helpers/scope-guard-evaluator.js';
 import { AppError } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
+import type { QaHistoryRepository } from './qa-history.repository.js';
 import { QA_OUTCOMES } from './qa-model.js';
 import { createQaService } from './qa.service.js';
 import { buildSystemPrompt } from './system-prompt.js';
@@ -60,10 +61,24 @@ function setup(reviewRows: Review[] = storedReviews, contextTokenBudget?: number
     ownerId === OWNER && id === TARGET_ID ? target : null,
   );
   const findByTarget = vi.fn(async () => reviewRows);
+  let nextOrder = 0;
+  const history: QaHistoryRepository = {
+    async reserveAskOrder() {
+      nextOrder += 1;
+      return nextOrder;
+    },
+    async create(exchange) {
+      return { id: `exchange-${exchange.askOrder}`, createdAt: exchange.createdAt };
+    },
+    async findByTarget() {
+      return [];
+    },
+  };
   const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as unknown as Logger;
   const service = createQaService({
     targets: { findById },
     reviews: { findByTarget },
+    history,
     model: fake.model,
     logger,
     contextTokenBudget,
@@ -408,7 +423,10 @@ describe('Q&A orchestration (deterministic harness)', () => {
 
       const result = await service.ask(OWNER, TARGET_ID, 'Question?');
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
+        id: 'exchange-1',
+        question: 'Question?',
+        createdAt: expect.any(String),
         target: { id: TARGET_ID, name: 'Copper Kettle Cafe', platform: 'GOOGLE_MAPS' },
         outcome,
         answer: `Controlled ${outcome} text.`,

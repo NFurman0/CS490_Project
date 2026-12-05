@@ -122,6 +122,7 @@ model QaExchange {
   question         String             @db.Text
   answer           String             @db.Text
   outcome          QaOutcome
+  askOrder         Int                @unique @default(autoincrement()) @map("ask_order")
   reviewCount      Int                @map("review_count")
   reviewsUsed      Int                @map("reviews_used")
   contextTruncated Boolean            @map("context_truncated")
