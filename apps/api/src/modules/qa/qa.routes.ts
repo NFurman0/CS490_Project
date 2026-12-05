@@ -9,21 +9,31 @@ import type { QaService } from './qa.service.js';
 export const QA_PATH = '/analysis-targets/:targetId/qa';
 const targetIdSchema = z.uuid();
 
+function validTargetId(value: unknown): string {
+  const parsed = targetIdSchema.safeParse(value);
+  if (!parsed.success) throw new AppError('NOT_FOUND', 'Analysis target not found.');
+  return parsed.data;
+}
+
 /**
- * POST /api/analysis-targets/:targetId/qa . Ask a question about the target's reviews.
- * Mounted inside /api's authentication. The service checks ownership before any
- * review is read or the model is called.
+ * GET restores and POST adds Q&A history for an AnalysisTarget. Mounted inside
+ * /api authentication; the service checks ownership before reading or writing.
  */
-export function createQaRouter(service: Pick<QaService, 'ask'>) {
+export function createQaRouter(service: Pick<QaService, 'ask' | 'getHistory'>) {
   const router = Router({ mergeParams: true });
-  router.post('/', async (req, res) => {
+
+  router.get('/', async (req, res) => {
     const { targetId } = req.params as { targetId?: string };
+    const history = await service.getHistory(currentUser(req).id, validTargetId(targetId));
+    res.json({ data: history });
+  });
+
+  router.post('/', async (req, res) => {
     // A malformed ID looks like any missing or not-owned target.
-    if (!targetIdSchema.safeParse(targetId).success) {
-      throw new AppError('NOT_FOUND', 'Analysis target not found.');
-    }
+    const { targetId: routeTargetId } = req.params as { targetId?: string };
+    const targetId = validTargetId(routeTargetId);
     const { question } = askQuestionRequestSchema.parse(req.body);
-    const answer = await service.ask(currentUser(req).id, targetId as string, question);
+    const answer = await service.ask(currentUser(req).id, targetId, question);
     res.json({ data: answer });
   });
   return router;

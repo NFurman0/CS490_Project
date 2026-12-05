@@ -3,6 +3,7 @@ import request from 'supertest';
 import { reviewSummaryResponseSchema } from '@reviewlens/shared';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../../src/lib/logger.js';
+import { createQaHistoryRepository } from '../../src/modules/qa/qa-history.repository.js';
 import { createQaService } from '../../src/modules/qa/qa.service.js';
 import { createReviewsRepository } from '../../src/modules/reviews/reviews.repository.js';
 import { createReviewsRouter, REVIEWS_PATH } from '../../src/modules/reviews/reviews.routes.js';
@@ -110,6 +111,7 @@ describe.skipIf(!hasTestDatabase)('persisted review summary (PostgreSQL)', () =>
     const qa = createQaService({
       targets,
       reviews,
+      history: createQaHistoryRepository(testPrisma),
       model: fake.model,
       logger: createLogger('silent'),
     });

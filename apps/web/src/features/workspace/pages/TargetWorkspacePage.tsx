@@ -6,7 +6,7 @@ import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE, ingestionMessageFor } from '../../../lib/errors';
 import { getLatestIngestionRun, startIngestionRun } from '../../ingestion/api';
-import { askQuestion, type QaAnswer } from '../../qa/api';
+import { askQuestion, getQaHistory, type QaHistoryEntry } from '../../qa/api';
 import { RelevantReviews } from '../../qa/components/RelevantReviews';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
@@ -49,7 +49,7 @@ function errorMessage(error: unknown): string {
 
 // S2-017: name the dataset the server says it answered from. A refusal gets
 // a plain-language heading; its answer text explains the active-review limit.
-function qaOutcomeLabel(outcome: QaAnswer['outcome'], targetName: string): string {
+function qaOutcomeLabel(outcome: QaHistoryEntry['outcome'], targetName: string): string {
   switch (outcome) {
     case 'grounded_answer':
       return `Answer from ${targetName}’s reviews`;
@@ -93,7 +93,11 @@ export function TargetWorkspacePage() {
   const [startError, setStartError] = useState<PageError | null>(null);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
   const [askingVisitId, setAskingVisitId] = useState<string | null>(null);
-  const [qaAnswer, setQaAnswer] = useState<{ visitId: string; answer: QaAnswer } | null>(null);
+  const [qaHistory, setQaHistory] = useState<{
+    visitId: string;
+    entries: QaHistoryEntry[];
+  } | null>(null);
+  const [qaHistoryLoadingVisitId, setQaHistoryLoadingVisitId] = useState<string | null>(null);
   const [qaError, setQaError] = useState<QaPageError | null>(null);
   const navigationEpoch = useRef(0);
   const summaryEpoch = useRef(0);
@@ -118,7 +122,9 @@ export function TargetWorkspacePage() {
       ? 'Enter a question about this target’s reviews.'
       : null;
   const isAsking = askingVisitId === qaVisitId;
-  const currentQaAnswer = qaAnswer && qaAnswer.visitId === qaVisitId ? qaAnswer.answer : null;
+  const currentQaHistory = qaHistory?.visitId === qaVisitId ? qaHistory : null;
+  const currentQaEntries = currentQaHistory?.entries ?? [];
+  const isQaHistoryLoading = qaHistoryLoadingVisitId === qaVisitId && currentQaHistory === null;
   const currentQaError = qaError && qaError.visitId === qaVisitId ? qaError.message : null;
   const qaEnabled =
     (currentWorkspace?.summary?.reviewCount ?? 0) > 0 && !currentWorkspace?.summaryError;
@@ -127,11 +133,30 @@ export function TargetWorkspacePage() {
   useEffect(() => {
     if (!targetId) return;
     const requestedId = targetId;
+    const requestedVisitId = qaVisitId;
     let active = true;
 
     async function loadWorkspace() {
       try {
         const target = await getAnalysisTarget(client, requestedId);
+        setQaHistoryLoadingVisitId(requestedVisitId);
+        setQaError((current) => (current?.visitId === requestedVisitId ? null : current));
+        void getQaHistory(client, requestedId)
+          .then((entries) => {
+            if (active) setQaHistory({ visitId: requestedVisitId, entries });
+          })
+          .catch((error: unknown) => {
+            if (active) {
+              setQaHistory({ visitId: requestedVisitId, entries: [] });
+              setQaError({ visitId: requestedVisitId, message: errorMessage(error) });
+            }
+          })
+          .finally(() => {
+            if (active)
+              setQaHistoryLoadingVisitId((current) =>
+                current === requestedVisitId ? null : current,
+              );
+          });
         let run: IngestionRunResponse | null = null;
         let statusError: string | null = null;
         try {
@@ -182,7 +207,7 @@ export function TargetWorkspacePage() {
       // invalidates responses from the previous visit, not just other targets.
       navigationEpoch.current += 1;
     };
-  }, [client, targetId]);
+  }, [client, qaVisitId, targetId]);
 
   async function handleStartIngestion() {
     if (!targetId || isStarting) return;
@@ -281,7 +306,7 @@ export function TargetWorkspacePage() {
 
   async function handleAskQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!targetId || !qaEnabled || isAsking) return;
+    if (!targetId || !qaEnabled || !currentQaHistory || isAsking) return;
 
     const question = currentQuestion.value.trim();
     setQuestionDraft({ ...currentQuestion, visitId: qaVisitId, touched: true });
@@ -291,7 +316,6 @@ export function TargetWorkspacePage() {
     const epoch = navigationEpoch.current;
     const isCurrent = () => navigationEpoch.current === epoch;
     setAskingVisitId(qaVisitId);
-    setQaAnswer(null);
     setQaError(null);
     try {
       const answer = await askQuestion(client, requestedId, question);
@@ -300,7 +324,13 @@ export function TargetWorkspacePage() {
         setQaError({ visitId: qaVisitId, message: QA_TARGET_MISMATCH_MESSAGE });
         return;
       }
-      setQaAnswer({ visitId: qaVisitId, answer });
+      setQaHistory((current) => ({
+        visitId: qaVisitId,
+        entries: [
+          ...(current?.visitId === qaVisitId ? current.entries : []),
+          { ...answer, question },
+        ],
+      }));
     } catch (error) {
       if (isCurrent()) setQaError({ visitId: qaVisitId, message: errorMessage(error) });
     } finally {
@@ -448,6 +478,7 @@ export function TargetWorkspacePage() {
                   {qaAvailability}
                 </p>
               )}
+              {isQaHistoryLoading && <LoadingState label="Loading saved questions…" />}
               <form className="qa-form" onSubmit={(event) => void handleAskQuestion(event)}>
                 <div className="form-field">
                   <label htmlFor="qa-question">Your question</label>
@@ -469,7 +500,7 @@ export function TargetWorkspacePage() {
                     }
                     rows={4}
                     value={currentQuestion.value}
-                    disabled={!qaEnabled || isAsking}
+                    disabled={!qaEnabled || !currentQaHistory || isAsking}
                   />
                   {questionError && (
                     <p className="field-error" id="qa-question-error" role="alert">
@@ -479,7 +510,9 @@ export function TargetWorkspacePage() {
                 </div>
                 <button
                   className="button button-primary"
-                  disabled={!qaEnabled || !currentQuestion.value.trim() || isAsking}
+                  disabled={
+                    !qaEnabled || !currentQaHistory || !currentQuestion.value.trim() || isAsking
+                  }
                   type="submit"
                 >
                   {isAsking ? 'Asking…' : 'Ask question'}
@@ -491,30 +524,34 @@ export function TargetWorkspacePage() {
                   {currentQaError}
                 </p>
               )}
-              {currentQaAnswer && (
-                <section
-                  aria-label="ReviewLens response"
-                  className="qa-response"
-                  aria-live="polite"
-                >
-                  <h3>{qaOutcomeLabel(currentQaAnswer.outcome, currentQaAnswer.target.name)}</h3>
-                  <p className="qa-answer">{currentQaAnswer.answer}</p>
-                  {currentQaAnswer.context.truncated && (
-                    <p className="field-hint">
-                      Based on {currentQaAnswer.context.reviewsUsed} of{' '}
-                      {currentQaAnswer.reviewCount} reviews.
-                    </p>
-                  )}
-                  {currentQaAnswer.outcome === 'grounded_answer' && (
-                    <>
-                      <SupportingReviews evidence={currentQaAnswer.evidence ?? []} />
-                      <RelevantReviews
-                        reviews={currentQaAnswer.relevantReviews ?? []}
-                        quotedCount={currentQaAnswer.evidence?.length ?? 0}
-                      />
-                    </>
-                  )}
-                </section>
+              {currentQaEntries.length > 0 && (
+                <ol aria-label="Question history" className="qa-history" aria-live="polite">
+                  {currentQaEntries.map((entry, index) => (
+                    <li key={entry.id || `${entry.createdAt}:${index}`}>
+                      <p className="qa-question-history">
+                        <strong>You asked:</strong> {entry.question}
+                      </p>
+                      <section aria-label="ReviewLens response" className="qa-response">
+                        <h3>{qaOutcomeLabel(entry.outcome, entry.target.name)}</h3>
+                        <p className="qa-answer">{entry.answer}</p>
+                        {entry.context.truncated && (
+                          <p className="field-hint">
+                            Based on {entry.context.reviewsUsed} of {entry.reviewCount} reviews.
+                          </p>
+                        )}
+                        {entry.outcome === 'grounded_answer' && (
+                          <>
+                            <SupportingReviews evidence={entry.evidence ?? []} />
+                            <RelevantReviews
+                              reviews={entry.relevantReviews ?? []}
+                              quotedCount={entry.evidence?.length ?? 0}
+                            />
+                          </>
+                        )}
+                      </section>
+                    </li>
+                  ))}
+                </ol>
               )}
             </section>
             {/* Shown once the summary has loaded. Ingestion clears the summary, so

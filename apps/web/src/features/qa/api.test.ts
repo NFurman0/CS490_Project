@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { askQuestion } from './api';
+import { askQuestion, getQaHistory } from './api';
 
 describe('askQuestion', () => {
   it('posts the question to the active target Q&A endpoint', async () => {
     const answer = {
+      id: 'exchange-1',
+      question: 'What do customers like?',
+      createdAt: '2026-12-01T10:00:00.000Z',
       target: { id: 'target/1', name: 'Coffee shop', platform: 'google_maps' },
       outcome: 'grounded_answer' as const,
       answer: 'Customers praise the coffee.',
@@ -18,6 +21,29 @@ describe('askQuestion', () => {
     );
     expect(post).toHaveBeenCalledWith('/api/analysis-targets/target%2F1/qa', {
       question: 'What do customers like?',
+    });
+  });
+
+  describe('getQaHistory', () => {
+    it('loads the active target history from its Q&A endpoint', async () => {
+      const history = [
+        {
+          id: 'exchange-1',
+          question: 'What do customers like?',
+          createdAt: '2026-12-01T10:00:00.000Z',
+          target: { id: 'target/1', name: 'Coffee shop', platform: 'google_maps' },
+          outcome: 'grounded_answer' as const,
+          answer: 'Customers praise the coffee.',
+          reviewCount: 12,
+          context: { reviewsUsed: 12, truncated: false },
+          evidence: [],
+          relevantReviews: [],
+        },
+      ];
+      const get = vi.fn().mockResolvedValue(history);
+
+      await expect(getQaHistory({ get }, 'target/1')).resolves.toEqual(history);
+      expect(get).toHaveBeenCalledWith('/api/analysis-targets/target%2F1/qa');
     });
   });
 });

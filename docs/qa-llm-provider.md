@@ -28,20 +28,21 @@ The model sits behind the `QaModel` interface (`apps/api/src/modules/qa/qa-model
 
 ## Endpoint
 
-`POST /api/analysis-targets/:targetId/qa`, called by the web app's `askQuestion()`.
+`GET` and `POST /api/analysis-targets/:targetId/qa` are called by `getQaHistory()` and `askQuestion()` in the web app.
 
 | Request / result | Response |
 | --- | --- |
-| `{ "question": "…" }`, 1–1,000 characters | `200` with `{ data: { target, outcome, answer, reviewCount, context, evidence } }` |
+| `GET` | `200` with `{ data: QaHistoryEntry[] }`, oldest question first |
+| `POST` `{ "question": "…" }`, 1–1,000 characters | `200` with the saved `QaHistoryEntry` in `data` |
 | Empty, too long, or extra fields such as `ownerId` | `400 VALIDATION_FAILED` |
 | Signed out | `401 UNAUTHENTICATED` |
-| Missing target, another user's target, or a malformed ID | `404 NOT_FOUND` (the model is never called) |
+| Missing target, another user's target, or a malformed ID | `404 NOT_FOUND`; the model is never called and no history is returned |
 | Target with no reviews | `200` with `outcome: "no_review_data"` (the model is never called) |
 | Gemini error, timeout, rate limit, blocked prompt, or unusable answer | `503 AI_SERVICE_UNAVAILABLE` |
 
 Request and response schemas are shared in `packages/shared/src/qa.ts`.
 
-Grounded answers include verified supporting reviews in `evidence`.
+History entries include the question, answer, outcome, creation time, context summary, and verified supporting/relevant reviews. The database keeps stable Review references and short citation excerpts rather than duplicating review text. Entries are ordered by the ask sequence, not model completion time. Both methods check target ownership before accessing Q&A data.
 
 ## Switching models or providers
 

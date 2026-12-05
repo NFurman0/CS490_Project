@@ -7,6 +7,7 @@ import { TargetWorkspacePage } from './TargetWorkspacePage';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 const reviewSummary = vi.hoisted(() => ({ get: vi.fn() }));
 const reviewDataset = vi.hoisted(() => ({ get: vi.fn() }));
+const qaHistory = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock('../../../lib/api-context', () => ({
   useApi: () => api,
@@ -15,6 +16,10 @@ vi.mock('../../reviews/api', () => ({
   getReviewSummary: reviewSummary.get,
   getReviewDataset: reviewDataset.get,
 }));
+vi.mock('../../qa/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../qa/api')>();
+  return { ...actual, getQaHistory: qaHistory.get };
+});
 
 const target = {
   id: 'target-1',
@@ -66,6 +71,8 @@ describe('TargetWorkspacePage', () => {
     api.patch.mockReset();
     reviewSummary.get.mockReset();
     reviewDataset.get.mockReset();
+    qaHistory.get.mockReset();
+    qaHistory.get.mockResolvedValue([]);
     reviewDataset.get.mockResolvedValue({
       target: { id: target.id, name: target.name, platform: 'google_maps' },
       reviews: [],
@@ -623,6 +630,105 @@ describe('TargetWorkspacePage', () => {
       name: 'Second target',
       sourceUrl: 'https://maps.google.com/?cid=456',
     };
+
+    it('restores questions in ask order and replaces history when switching targets', async () => {
+      const historyEntry = (
+        id: string,
+        analysisTarget: typeof target,
+        question: string,
+        answer: string,
+        createdAt: string,
+      ) => ({
+        id,
+        question,
+        createdAt,
+        target: {
+          id: analysisTarget.id,
+          name: analysisTarget.name,
+          platform: 'google_maps',
+        },
+        outcome: 'grounded_answer' as const,
+        answer,
+        reviewCount: 1,
+        context: { reviewsUsed: 1, truncated: false },
+        evidence: [],
+        relevantReviews: [],
+      });
+      const targetAHistory = [
+        historyEntry(
+          'a-1',
+          target,
+          'What do customers say about battery life?',
+          'Battery life is praised.',
+          '2026-12-01T10:00:00.000Z',
+        ),
+        historyEntry(
+          'a-2',
+          target,
+          'What changed after the update?',
+          'Some reviewers noticed a change.',
+          '2026-12-01T10:01:00.000Z',
+        ),
+      ];
+      const targetBHistory = [
+        historyEntry(
+          'b-1',
+          secondTarget,
+          'How is the customer service?',
+          'The response is quick.',
+          '2026-12-02T10:00:00.000Z',
+        ),
+      ];
+      api.get.mockImplementation((path: string) => {
+        if (path === '/api/analysis-targets/target-2') return Promise.resolve(secondTarget);
+        if (path.endsWith('/ingestion-runs/latest')) return Promise.resolve(null);
+        return Promise.resolve(target);
+      });
+      qaHistory.get.mockImplementation((_client: unknown, targetId: string) =>
+        Promise.resolve(targetId === target.id ? targetAHistory : targetBHistory),
+      );
+      reviewSummary.get.mockImplementation((_client: unknown, targetId: string) =>
+        Promise.resolve({
+          target: {
+            id: targetId,
+            name: targetId === target.id ? target.name : secondTarget.name,
+            platform: 'google_maps',
+          },
+          reviewCount: 1,
+          averageRating: 4,
+        }),
+      );
+
+      renderPage();
+
+      const historyA = await screen.findByRole('list', { name: 'Question history' });
+      expect(
+        within(historyA)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual([
+        expect.stringContaining(targetAHistory[0]!.question),
+        expect.stringContaining(targetAHistory[1]!.question),
+      ]);
+      expect(
+        within(historyA)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual([
+        expect.stringContaining('Battery life is praised.'),
+        expect.stringContaining('Some reviewers noticed a change.'),
+      ]);
+
+      fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
+
+      const historyB = await screen.findByRole('list', { name: 'Question history' });
+      expect(await screen.findByRole('heading', { name: secondTarget.name })).toBeInTheDocument();
+      expect(within(historyB).getAllByRole('listitem')).toHaveLength(1);
+      expect(historyB).toHaveTextContent(targetBHistory[0]!.question);
+      expect(historyB).toHaveTextContent('The response is quick.');
+      expect(historyB).not.toHaveTextContent(targetAHistory[0]!.question);
+      expect(historyB).not.toHaveTextContent('Battery life is praised.');
+    });
 
     it('labels the loaded target as the active target', async () => {
       api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);

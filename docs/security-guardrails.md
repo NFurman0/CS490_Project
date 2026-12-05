@@ -146,6 +146,8 @@ async function startIngestion(ownerId: string, targetId: string) {
 
 The order matters: a request against another user's target fails **before** any IngestionRun is created or the SerpApi adapter is called (S1-019).
 
+Q&A history reads and writes follow the same boundary: both `GET` and `POST /analysis-targets/:targetId/qa` call `getOwnedTargetOrThrow` before reading or creating `QaExchange` rows. History is queried by that verified target, never by an exchange ID supplied by the client.
+
 ### 4.4 Cross-user access returns 404
 
 A target that exists but belongs to another user is treated exactly like a target that doesn't exist: `404 NOT_FOUND`, the same message, and no data from the resource in the body. Returning `403` would confirm to an attacker that the ID is valid. For the demo, this `404` is the "access denied" evidence: User B requests a real User A target and receives nothing.
