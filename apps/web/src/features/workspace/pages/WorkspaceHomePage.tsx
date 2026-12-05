@@ -30,7 +30,7 @@ export function WorkspaceHomePage() {
 
   return (
     <section className="target-list-page">
-      <h1>Analysis targets</h1>
+      <h1>Saved analyses</h1>
       {targets === null && !errorMessage && <LoadingState label="Loading your targets…" />}
       {errorMessage && (
         <p className="form-error-summary" role="alert">

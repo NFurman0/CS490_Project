@@ -9,6 +9,7 @@ import { ClerkProviderWithRouter } from './routing/ClerkProviderWithRouter';
 const clerk = vi.hoisted(() => ({
   isLoaded: true,
   isSignedIn: false,
+  sessionId: 'first-session',
   getToken: async (): Promise<string | null> => 'session-token',
   provider: vi.fn(({ children }: { children: ReactNode }) => children),
 }));
@@ -23,6 +24,7 @@ vi.mock('@clerk/react', () => ({
     isLoaded: clerk.isLoaded,
     isSignedIn: clerk.isLoaded ? clerk.isSignedIn : undefined,
     getToken: clerk.getToken,
+    sessionId: clerk.isSignedIn ? clerk.sessionId : null,
   }),
 }));
 
@@ -31,20 +33,22 @@ function CurrentLocation() {
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
 }
 
-function renderAt(path: string) {
+const savedTarget = {
+  id: 'target-1',
+  name: 'My coffee shop',
+  platform: 'google_maps',
+  sourceUrl: 'https://maps.google.com/?cid=123',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+function renderAt(path: string, hasSavedAnalysis = false) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const pathname = new URL(String(input)).pathname;
     let data: unknown = { authenticated: true };
     if (pathname.endsWith('/analysis-targets') || pathname.endsWith('/analysis-targets/recent')) {
-      data = [];
+      data = hasSavedAnalysis ? [savedTarget] : [];
     } else if (pathname.endsWith('/analysis-targets/target-1')) {
-      data = {
-        id: 'target-1',
-        name: 'My coffee shop',
-        platform: 'google_maps',
-        sourceUrl: 'https://maps.google.com/?cid=123',
-        createdAt: '2026-01-01T00:00:00.000Z',
-      };
+      data = savedTarget;
     } else if (pathname.endsWith('/analysis-targets/target-1/ingestion-runs/latest')) {
       data = null;
     } else if (pathname.endsWith('/analysis-targets/target-1/reviews/summary')) {
@@ -72,14 +76,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
   clerk.isLoaded = true;
   clerk.isSignedIn = false;
+  clerk.sessionId = 'first-session';
 });
 
 describe('protected pages', () => {
+  it('reopens from the saved list and reloads the same URL after an authenticated session changes', async () => {
+    clerk.isSignedIn = true;
+    const view = renderAt('/', true);
+    const main = screen.getByRole('main');
+    fireEvent.click(await within(main).findByRole('link', { name: savedTarget.name }));
+    expect(await within(main).findByText('4.0 out of 5')).toBeInTheDocument();
+    expect(location()).toBe('/analysis-targets/target-1');
+    expect(within(main).getByRole('link', { name: savedTarget.sourceUrl })).toBeInTheDocument();
+    expect(within(main).getByRole('region', { name: 'Review ingestion' })).toHaveTextContent(
+      'No ingestion attempt yet',
+    );
+    view.fetchMock.mockClear();
+    clerk.sessionId = 'returning-session';
+    view.rerender(
+      <MemoryRouter>
+        <App apiBaseUrl="http://localhost:3000" />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('heading', { name: savedTarget.name })).not.toBeInTheDocument();
+    expect(await screen.findByText('4.0 out of 5')).toBeInTheDocument();
+    expect(view.fetchMock).toHaveBeenCalledWith(
+      new URL('http://localhost:3000/api/analysis-targets/target-1/reviews/summary'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
   it('redirects a signed-out user to sign in, remembering where they were going', () => {
     const { fetchMock } = renderAt('/analysis-targets');
 
     expect(location()).toBe('/?returnTo=%2Fanalysis-targets');
-    expect(screen.queryByRole('heading', { name: 'Analysis targets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Saved analyses' })).not.toBeInTheDocument();
     expect(screen.getByText('Sign in to continue to that page.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Create Target/ })).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -90,7 +121,7 @@ describe('protected pages', () => {
     const { fetchMock } = renderAt('/analysis-targets');
 
     expect(screen.getByRole('status')).toHaveTextContent('Checking your sign-in…');
-    expect(screen.queryByRole('heading', { name: 'Analysis targets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Saved analyses' })).not.toBeInTheDocument();
     expect(location()).toBe('/analysis-targets');
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -99,7 +130,7 @@ describe('protected pages', () => {
     clerk.isSignedIn = true;
     const { fetchMock } = renderAt('/analysis-targets');
 
-    expect(screen.getByRole('heading', { name: 'Analysis targets' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Saved analyses' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Create Target/ })).toHaveAttribute(
       'href',
       '/analysis-targets/new',
@@ -132,7 +163,7 @@ describe('protected pages', () => {
     clerk.isSignedIn = true;
     renderAt('/analysis-targets');
 
-    const viewAll = screen.getByRole('link', { name: 'View all' });
+    const viewAll = screen.getByRole('link', { name: 'Saved analyses' });
     const create = screen.getByRole('link', { name: /Create Target/ });
     expect(viewAll.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(viewAll).toHaveClass('button-secondary');
@@ -159,7 +190,7 @@ describe('protected pages', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByRole('heading', { name: 'Analysis targets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Saved analyses' })).not.toBeInTheDocument();
     expect(location()).toBe('/?returnTo=%2Fanalysis-targets');
   });
 });
