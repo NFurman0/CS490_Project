@@ -9,7 +9,7 @@ import { RecentTargets } from '../features/targets/components/RecentTargets';
  * added here as a left sidebar for signed-in users.
  */
 export function AppShell() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, sessionId } = useAuth();
   const hasSidebar = isLoaded && isSignedIn;
 
   return (
@@ -20,13 +20,13 @@ export function AppShell() {
         </Link>
         <AccountControls />
       </header>
-      <div className={`shell-body${hasSidebar ? ' shell-body-with-sidebar' : ''}`}>
+      <div key={sessionId} className={`shell-body${hasSidebar ? ' shell-body-with-sidebar' : ''}`}>
         <Show when="signed-in">
           <aside className="shell-sidebar">
             <nav aria-label="Analysis targets">
               <div className="sidebar-actions">
                 <Link to="/analysis-targets" className="button button-secondary">
-                  View all
+                  Saved analyses
                 </Link>
                 <Link
                   to="/analysis-targets/new"
