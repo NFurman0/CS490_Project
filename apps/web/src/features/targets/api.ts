@@ -42,3 +42,11 @@ export function renameAnalysisTarget(
 export function listRecentAnalysisTargets(client: ApiClient): Promise<AnalysisTargetSummary[]> {
   return client.get('/api/analysis-targets/recent');
 }
+
+export function copyAnalysisTarget(
+  client: ApiClient,
+  targetId: string,
+  name: string,
+): Promise<AnalysisTargetSummary> {
+  return client.post(`/api/analysis-targets/${encodeURIComponent(targetId)}/copies`, { name });
+}

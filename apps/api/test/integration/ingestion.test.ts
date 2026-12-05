@@ -14,6 +14,9 @@ import {
 import { createIngestionService } from '../../src/modules/ingestion/ingestion.service.js';
 import { createReviewsRepository } from '../../src/modules/reviews/reviews.repository.js';
 import { createTargetsRepository } from '../../src/modules/targets/targets.repository.js';
+import { createTargetsRouter } from '../../src/modules/targets/targets.routes.js';
+import { createTargetsService } from '../../src/modules/targets/targets.service.js';
+import { summarizeReviews } from '../../src/modules/reviews/review-summary.js';
 import { createUsersRepository } from '../../src/modules/users/users.repository.js';
 import { createTestApp } from '../helpers/test-app.js';
 import { hasTestDatabase, resetDatabase, testPrisma } from '../helpers/test-database.js';
@@ -51,7 +54,15 @@ function appFor(clerkUserId: string | null, result: FetchReviewsResult = succeed
   const app = createTestApp({
     as: clerkUserId,
     users,
-    extraRouters: [{ path: INGESTION_RUNS_PATH, router: createIngestionRouter(service) }],
+    extraRouters: [
+      { path: INGESTION_RUNS_PATH, router: createIngestionRouter(service) },
+      {
+        path: '/analysis-targets',
+        router: createTargetsRouter(
+          createTargetsService({ repository: targets, validateSourceUrl: async () => true }),
+        ),
+      },
+    ],
   });
   return { app, fetchReviews };
 }
@@ -85,6 +96,63 @@ describe.skipIf(!hasTestDatabase)('analysis target ingestion run routes', () => 
     expect(res.body.error.code).toBe('UNAUTHENTICATED');
     expect(await testPrisma.ingestionRun.count()).toBe(0);
     expect(fetchReviews).not.toHaveBeenCalled();
+  });
+
+  it('copies a snapshot and isolates renaming, re-ingestion, and deletion from the original', async () => {
+    const source = await targetOwnedBy('clerk_a');
+    const { app, fetchReviews } = appFor('clerk_a');
+    await request(app).post(runsUrl(source.id)).expect(201);
+    const runs = createIngestionRunsRepository(testPrisma);
+    const previous = await runs.findLatest(source.id);
+    await runs.start(source.id);
+    const reviews = createReviewsRepository(testPrisma);
+    const original = await reviews.findByTarget(source.ownerId, source.id);
+    const copied = await request(app)
+      .post(`/api/analysis-targets/${source.id}/copies`)
+      .send({ name: '  Lunch comparison  ' })
+      .expect(201);
+    const copyId = copied.body.data.id;
+    expect(copyId).not.toBe(source.id);
+    expect(copied.body.data).toMatchObject({
+      name: 'Lunch comparison',
+      sourceUrl: source.sourceUrl,
+    });
+    const rows = await reviews.findByTarget(source.ownerId, copyId);
+    expect(rows).toHaveLength(original.length);
+    for (const [i, row] of original.entries()) {
+      expect(rows[i]).toEqual({ ...row, id: expect.any(String), targetId: copyId });
+      expect(rows[i]?.id).not.toBe(row.id);
+    }
+    expect(summarizeReviews(rows)).toEqual(summarizeReviews(original));
+    expect(await runs.findLatest(copyId)).toMatchObject({
+      ...previous,
+      id: expect.any(String),
+      targetId: copyId,
+    });
+    expect(fetchReviews).toHaveBeenCalledTimes(1);
+    const copyPath = `/api/analysis-targets/${copyId}`;
+    await request(app).patch(copyPath).send({ name: 'Changed copy' }).expect(200);
+    await request(app).post(runsUrl(copyId)).expect(201);
+    expect(await reviews.findByTarget(source.ownerId, copyId)).toHaveLength(rows.length + 2);
+    expect(await reviews.findByTarget(source.ownerId, source.id)).toEqual(original);
+    await request(app).delete(copyPath).expect(204);
+    expect(await targets.findById(source.ownerId, source.id)).toEqual(source);
+    expect(await reviews.findByTarget(source.ownerId, source.id)).toEqual(original);
+  });
+
+  it('copies an empty analysis and rejects unowned sources and unusable copy names', async () => {
+    const source = await targetOwnedBy('clerk_a');
+    const url = `/api/analysis-targets/${source.id}/copies`;
+    const { app } = appFor('clerk_a');
+    await request(appFor(null).app).post(url).send({ name: 'Copy' }).expect(401);
+    await request(appFor('clerk_b').app).post(url).send({ name: 'Copy' }).expect(404);
+    await request(app).post(url).send({ name: ' ' }).expect(400);
+    expect(await testPrisma.analysisTarget.count()).toBe(1);
+    const copy = await request(app).post(url).send({ name: 'Empty copy' }).expect(201);
+    expect(
+      await createIngestionRunsRepository(testPrisma).findLatest(copy.body.data.id),
+    ).toBeNull();
+    expect(await testPrisma.review.count()).toBe(0);
   });
 
   it("starts a run for the owner's target and records the outcome", async () => {

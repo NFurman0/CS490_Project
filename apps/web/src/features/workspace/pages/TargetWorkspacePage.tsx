@@ -11,7 +11,7 @@ import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { getAnalysisTarget, type AnalysisTargetSummary } from '../../targets/api';
 import { ActiveTargetHeader } from '../../targets/components/ActiveTargetHeader';
-import { RenameAnalysis } from '../../targets/components/RenameAnalysis';
+import { AnalysisNameActions } from '../../targets/components/AnalysisNameActions';
 
 interface WorkspaceData {
   targetId: string;
@@ -328,7 +328,7 @@ export function TargetWorkspacePage() {
           <div className="workspace-grid">
             <section className="workspace-panel" aria-label="Target details">
               <h2>Target details</h2>
-              <RenameAnalysis
+              <AnalysisNameActions
                 key={currentWorkspace.target.id}
                 target={currentWorkspace.target}
                 onSaved={(target) =>
