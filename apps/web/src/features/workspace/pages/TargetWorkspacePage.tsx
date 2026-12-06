@@ -526,13 +526,14 @@ export function TargetWorkspacePage() {
                 </section>
               )}
             </section>
-            {/* Keep saved reviews visible during the request; reload only after it settles. */}
+            {/* Keep saved reviews and their filters visible; refresh the mounted browser after the merge. */}
             {currentWorkspace.summary && (
               <div className="workspace-panel workspace-reviews">
                 <ReviewBrowser
-                  key={`${currentWorkspace.target.id}:${reviewRevision}`}
+                  key={currentWorkspace.target.id}
                   targetId={currentWorkspace.target.id}
                   targetName={currentWorkspace.target.name}
+                  refreshRevision={reviewRevision}
                 />
               </div>
             )}

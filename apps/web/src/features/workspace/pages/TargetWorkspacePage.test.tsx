@@ -1350,6 +1350,51 @@ describe('TargetWorkspacePage', () => {
       unfilteredCount: texts.length,
     });
 
+    it('retains applied rating and date filters when fetching newer reviews', async () => {
+      reviewDataset.get.mockImplementation(
+        async (
+          _client: unknown,
+          _id: string,
+          _page: number,
+          filters: { minRating?: number; startDate?: string },
+        ) => ({
+          ...datasetPage(['Filtered review.']),
+          filters,
+          unfilteredCount: 2,
+        }),
+      );
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+      api.post.mockResolvedValueOnce({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+      renderPage();
+
+      await screen.findByText('Filtered review.');
+      fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+      fireEvent.change(
+        within(screen.getByRole('form', { name: 'Filter reviews' })).getByLabelText('Minimum'),
+        { target: { value: '4' } },
+      );
+      fireEvent.change(
+        within(screen.getByRole('form', { name: 'Filter reviews' })).getByLabelText('From'),
+        { target: { value: '2026-01-01' } },
+      );
+      fireEvent.click(
+        within(screen.getByRole('form', { name: 'Filter reviews' })).getByRole('button', {
+          name: 'Apply',
+        }),
+      );
+      expect(
+        await screen.findByRole('button', { name: 'Remove filter: 4+ stars' }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+      await waitFor(() => expect(reviewDataset.get).toHaveBeenCalledTimes(3));
+      expect(reviewDataset.get).toHaveBeenLastCalledWith(api, target.id, 1, {
+        minRating: 4,
+        startDate: '2026-01-01',
+      });
+      expect(screen.getByRole('button', { name: 'Remove filter: 4+ stars' })).toBeInTheDocument();
+    });
+
     it("lists the active target's saved reviews below the workspace panels", async () => {
       reviewDataset.get.mockResolvedValue(datasetPage(['Lovely latte.', 'Slow service.']));
       api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);

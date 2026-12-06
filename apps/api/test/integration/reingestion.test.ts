@@ -169,6 +169,43 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
     ]);
   });
 
+  it('filters the merged dataset using updated rating and date while retaining absent reviews', async () => {
+    const target = await targetFor();
+    await ingest(
+      target.id,
+      batch([
+        { ...raw('old', 'Retained', 3), publishedAt: '2026-01-01' },
+        { ...raw('edited', 'Before edit', 2), publishedAt: '2026-01-01' },
+      ]),
+    );
+    const run = await ingest(
+      target.id,
+      batch([
+        { ...raw('edited', 'Now five stars', 5), publishedAt: '2026-02-01' },
+        { ...raw('new', 'Brand new', 5), publishedAt: '2026-02-02' },
+      ]),
+    );
+    expect(run.body.data.reviewCount).toBe(1);
+    expect((await rows(target.id)).map((row) => row.sourceReviewId)).toEqual([
+      'old',
+      'edited',
+      'new',
+    ]);
+    const app = appFor('clerk_a', source(batch([])));
+    const response = await request(app)
+      .get(`/api/analysis-targets/${target.id}/reviews/dataset?minRating=5&startDate=2026-02-01`)
+      .expect(200);
+    expect(response.body.data).toMatchObject({
+      totalCount: 2,
+      unfilteredCount: 3,
+      filters: { minRating: 5, startDate: '2026-02-01' },
+    });
+    expect(response.body.data.reviews.map((review: { text: string }) => review.text)).toEqual([
+      'Brand new',
+      'Now five stars',
+    ]);
+  });
+
   it('updates edited text, rating, optional fields and metadata on the original physical row', async () => {
     const target = await targetFor();
     await ingest(target.id, batch([raw('same')]));
