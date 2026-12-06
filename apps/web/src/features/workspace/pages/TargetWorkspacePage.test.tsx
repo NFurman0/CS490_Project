@@ -1359,8 +1359,7 @@ describe('TargetWorkspacePage', () => {
       expect(await within(browser).findByText('Lovely latte.')).toBeInTheDocument();
       expect(within(browser).getByText('Slow service.')).toBeInTheDocument();
       expect(within(browser).getByText('Showing 1–2 of 2 reviews')).toBeInTheDocument();
-      // S3-016 passes a fourth filters argument; the selected target/page stay the same.
-      expect(reviewDataset.get.mock.calls[0]?.slice(0, 3)).toEqual([api, target.id, 1]);
+      expect(reviewDataset.get).toHaveBeenCalledWith(api, target.id, 1, {});
     });
 
     it('reloads the browser after an ingestion attempt so it shows the refreshed dataset', async () => {

@@ -59,6 +59,8 @@ function renderAt(path: string, hasSavedAnalysis = false) {
         pageSize: 20,
         totalCount: 0,
         totalPages: 0,
+        filters: {},
+        unfilteredCount: 0,
       };
     } else if (pathname.endsWith('/analysis-targets/target-1/reviews/summary')) {
       data = {
