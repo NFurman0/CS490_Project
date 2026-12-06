@@ -158,6 +158,11 @@ body {
   background: #5a6268;
 }
 
+.button-danger {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
 .button:focus-visible {
   outline: 0.1875em solid var(--color-primary);
   outline-offset: 0.125em;
