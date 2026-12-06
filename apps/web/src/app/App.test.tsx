@@ -51,6 +51,15 @@ function renderAt(path: string, hasSavedAnalysis = false) {
       data = savedTarget;
     } else if (pathname.endsWith('/analysis-targets/target-1/ingestion-runs/latest')) {
       data = null;
+    } else if (pathname.endsWith('/analysis-targets/target-1/reviews/dataset')) {
+      data = {
+        target: { id: 'target-1', name: 'My coffee shop', platform: 'google_maps' },
+        reviews: [],
+        page: 1,
+        pageSize: 20,
+        totalCount: 0,
+        totalPages: 0,
+      };
     } else if (pathname.endsWith('/analysis-targets/target-1/reviews/summary')) {
       data = {
         target: { id: 'target-1', name: 'My coffee shop', platform: 'google_maps' },

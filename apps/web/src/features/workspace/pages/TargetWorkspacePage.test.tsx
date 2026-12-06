@@ -6,11 +6,15 @@ import { TargetWorkspacePage } from './TargetWorkspacePage';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 const reviewSummary = vi.hoisted(() => ({ get: vi.fn() }));
+const reviewDataset = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock('../../../lib/api-context', () => ({
   useApi: () => api,
 }));
-vi.mock('../../reviews/api', () => ({ getReviewSummary: reviewSummary.get }));
+vi.mock('../../reviews/api', () => ({
+  getReviewSummary: reviewSummary.get,
+  getReviewDataset: reviewDataset.get,
+}));
 
 const target = {
   id: 'target-1',
@@ -61,6 +65,15 @@ describe('TargetWorkspacePage', () => {
     api.post.mockReset();
     api.patch.mockReset();
     reviewSummary.get.mockReset();
+    reviewDataset.get.mockReset();
+    reviewDataset.get.mockResolvedValue({
+      target: { id: target.id, name: target.name, platform: 'google_maps' },
+      reviews: [],
+      page: 1,
+      pageSize: 20,
+      totalCount: 0,
+      totalPages: 0,
+    });
     reviewSummary.get.mockResolvedValue({
       target: { id: target.id, name: target.name, platform: 'google_maps' },
       reviewCount: 12,
@@ -1127,6 +1140,11 @@ describe('TargetWorkspacePage', () => {
       reviewCount: 12,
       context: { reviewsUsed: 12, truncated: false },
     });
+    // Let the second target's review browser finish loading, so any status
+    // still showing would belong to the first target's question.
+    await within(await screen.findByRole('region', { name: 'All saved reviews' })).findByText(
+      /No saved reviews yet/,
+    );
 
     expect(screen.queryByText('First target private response.')).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -1241,6 +1259,70 @@ describe('TargetWorkspacePage', () => {
       expect(api.post).toHaveBeenLastCalledWith('/api/analysis-targets/target-2/qa', {
         question: 'What is most popular?',
       });
+    });
+  });
+
+  describe('saved review browser', () => {
+    const datasetPage = (texts: string[]) => ({
+      target: { id: target.id, name: target.name, platform: 'google_maps' as const },
+      reviews: texts.map((text, i) => ({
+        id: `00000000-0000-4000-8000-00000000000${i}`,
+        text,
+        rating: 4,
+        reviewerName: 'Sam',
+        publishedAt: '2026-01-15',
+        reviewUrl: null,
+      })),
+      page: 1,
+      pageSize: 20,
+      totalCount: texts.length,
+      totalPages: texts.length > 0 ? 1 : 0,
+    });
+
+    it("lists the active target's saved reviews below the workspace panels", async () => {
+      reviewDataset.get.mockResolvedValue(datasetPage(['Lovely latte.', 'Slow service.']));
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+      renderPage();
+
+      const browser = await screen.findByRole('region', { name: 'All saved reviews' });
+      expect(await within(browser).findByText('Lovely latte.')).toBeInTheDocument();
+      expect(within(browser).getByText('Slow service.')).toBeInTheDocument();
+      expect(within(browser).getByText('Showing 1–2 of 2 reviews')).toBeInTheDocument();
+      expect(reviewDataset.get).toHaveBeenCalledWith(api, target.id, 1);
+    });
+
+    it('reloads the browser after an ingestion attempt so it shows the refreshed dataset', async () => {
+      reviewSummary.get.mockResolvedValueOnce(emptySummary).mockResolvedValueOnce({
+        target: { id: target.id, name: target.name, platform: 'google_maps' },
+        reviewCount: 1,
+        averageRating: 4,
+      });
+      reviewDataset.get
+        .mockResolvedValueOnce(datasetPage([]))
+        .mockResolvedValueOnce(datasetPage(['Fresh review.']));
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+      api.post.mockResolvedValueOnce(succeededRun);
+      renderPage();
+
+      const browser = await screen.findByRole('region', { name: 'All saved reviews' });
+      expect(await within(browser).findByText(/No saved reviews yet/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+
+      const refreshed = await screen.findByRole('region', { name: 'All saved reviews' });
+      expect(await within(refreshed).findByText('Fresh review.')).toBeInTheDocument();
+      expect(reviewDataset.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not load reviews when the saved summary could not be loaded', async () => {
+      reviewSummary.get.mockRejectedValueOnce(new ApiError(500, 'Server error'));
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+      renderPage();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not load the saved review summary. Try again.',
+      );
+      expect(screen.queryByRole('region', { name: 'All saved reviews' })).not.toBeInTheDocument();
+      expect(reviewDataset.get).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Formatting shared by every place that shows a persisted review (supporting
- * evidence, relevant reviews, and the S3-015 dataset browser).
+ * evidence, relevant reviews, and the dataset browser).
  */
 
 /** Only https links are rendered, so a stored URL can never run script or open another scheme. */

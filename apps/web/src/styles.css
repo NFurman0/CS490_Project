@@ -401,6 +401,76 @@ body {
   font-size: 0.875em;
 }
 
+.workspace-reviews {
+  grid-column: 1 / -1;
+}
+
+.review-browser h2:focus {
+  outline: none;
+}
+
+.review-browser h2:focus-visible {
+  outline: 0.1875em solid var(--color-primary);
+  outline-offset: 0.125em;
+}
+
+.review-browser-range {
+  margin: var(--space-2) 0 0;
+  color: var(--color-muted);
+  font-size: 0.875em;
+}
+
+.review-browser-list {
+  max-width: 75ch;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-browser-list[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.review-browser-item {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.review-browser-item .review-meta {
+  margin: 0 0 0.25em;
+}
+
+.review-browser-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-browser-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.review-browser-pages .button {
+  margin-top: 0;
+}
+
+.review-browser-pages .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.review-browser-error {
+  margin-top: var(--space-2);
+}
+
+.review-browser-error .button {
+  margin-top: var(--space-1);
+}
+
 .workspace-panel h2 {
   margin-top: 0;
 }
