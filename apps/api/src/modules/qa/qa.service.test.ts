@@ -63,6 +63,7 @@ function setup(reviewRows: Review[] = storedReviews, contextTokenBudget?: number
   const findByTarget = vi.fn(async () => reviewRows);
   let nextOrder = 0;
   const history: QaHistoryRepository = {
+    clearByTarget: vi.fn(async () => {}),
     async reserveAskOrder() {
       nextOrder += 1;
       return nextOrder;
