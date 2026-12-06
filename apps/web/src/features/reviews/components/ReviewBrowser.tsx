@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ReviewDatasetPage } from '@reviewlens/shared';
+import type { ReviewDatasetFilters, ReviewDatasetPage } from '@reviewlens/shared';
 import { LoadingState } from '../../../components/ui/LoadingState';
 import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE } from '../../../lib/errors';
 import { getReviewDataset } from '../api';
+import { hasFilters, ReviewFilters } from './ReviewFilters';
 import { ReviewMeta } from './ReviewMeta';
 
 interface ReviewBrowserProps {
@@ -15,11 +16,18 @@ interface ReviewBrowserProps {
 type PageResult =
   { requestKey: string; data: ReviewDatasetPage } | { requestKey: string; error: string };
 
-function rangeLabel({ page, pageSize, totalCount, reviews }: ReviewDatasetPage): string {
+function rangeLabel(
+  { page, pageSize, totalCount, unfilteredCount, reviews }: ReviewDatasetPage,
+  filtered: boolean,
+): string {
   const first = (page - 1) * pageSize + 1;
   const last = first + reviews.length - 1;
-  const noun = totalCount === 1 ? 'review' : 'reviews';
-  return `Showing ${first}–${last} of ${totalCount} ${noun}`;
+  if (!filtered) {
+    const noun = totalCount === 1 ? 'review' : 'reviews';
+    return `Showing ${first}–${last} of ${totalCount} ${noun}`;
+  }
+  const noun = totalCount === 1 ? 'matching review' : 'matching reviews';
+  return `Showing ${first}–${last} of ${totalCount} ${noun} (${unfilteredCount} in total)`;
 }
 
 /**
@@ -33,15 +41,19 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusAfterLoad = useRef(false);
   const [page, setPage] = useState(1);
+  // Applied filters only: the form keeps its own draft until Apply.
+  const [filters, setFilters] = useState<ReviewDatasetFilters>({});
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<PageResult | null>(null);
   // The last page shown stays visible (but inert) while the next one loads.
   const [shown, setShown] = useState<{ targetId: string; data: ReviewDatasetPage } | null>(null);
-  const requestKey = `${targetId}:${page}:${attempt}`;
+  const filterKey = JSON.stringify(filters);
+  const requestKey = `${targetId}:${page}:${attempt}:${filterKey}`;
+  const filtered = hasFilters(filters);
 
   useEffect(() => {
     let active = true;
-    getReviewDataset(client, targetId, page).then(
+    getReviewDataset(client, targetId, page, filters).then(
       (data) => {
         if (!active) return;
         setResult({ requestKey, data });
@@ -58,7 +70,7 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
     return () => {
       active = false;
     };
-  }, [client, targetId, page, requestKey]);
+  }, [client, targetId, page, filters, requestKey]);
 
   const current = result?.requestKey === requestKey ? result : null;
   const isLoading = !current;
@@ -80,6 +92,14 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
     else setPage(nextPage);
   }
 
+  /** New filters start again at page 1 of the matching reviews. */
+  function applyFilters(next: ReviewDatasetFilters) {
+    setFilters(next);
+    setPage(1);
+  }
+
+  const clearFilters = () => applyFilters({});
+
   return (
     <section className="review-browser" aria-labelledby={headingId}>
       <h2 id={headingId} ref={headingRef} tabIndex={-1}>
@@ -89,6 +109,11 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
         Every review in {targetName}’s current dataset, newest first. These are the same reviews
         used for the summary and Q&A.
       </p>
+
+      {/* Filtering an empty dataset has nothing to narrow, so the bar waits for reviews. */}
+      {data && (data.unfilteredCount > 0 || filtered) && (
+        <ReviewFilters applied={filters} onApply={applyFilters} />
+      )}
 
       {isLoading && !data && <LoadingState label="Loading saved reviews…" />}
 
@@ -103,8 +128,22 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
         </div>
       )}
 
-      {data && data.totalCount === 0 && (
+      {data && data.unfilteredCount === 0 && (
         <p>No saved reviews yet. Start ingestion to collect reviews for {targetName}.</p>
+      )}
+
+      {/* Not an ingestion problem: the reviews are saved, just none match. */}
+      {data && data.unfilteredCount > 0 && data.totalCount === 0 && (
+        <div className="review-browser-no-match">
+          <p>No reviews match the selected filters.</p>
+          <p className="field-hint">
+            {targetName} still has {data.unfilteredCount} saved{' '}
+            {data.unfilteredCount === 1 ? 'review' : 'reviews'}.{' '}
+            <button className="review-filters-clear" type="button" onClick={clearFilters}>
+              Clear all filters
+            </button>
+          </p>
+        </div>
       )}
 
       {data && data.totalCount > 0 && data.reviews.length === 0 && (
@@ -119,7 +158,7 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
       {data && data.reviews.length > 0 && (
         <>
           <p className="review-browser-range" aria-live="polite">
-            {rangeLabel(data)}
+            {rangeLabel(data, hasFilters(data.filters))}
           </p>
           <ol className="review-browser-list" aria-busy={isLoading} aria-labelledby={headingId}>
             {data.reviews.map((review) => (

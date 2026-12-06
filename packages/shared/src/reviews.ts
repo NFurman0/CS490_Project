@@ -38,9 +38,48 @@ export type ReviewSummary = z.infer<typeof reviewSummarySchema>;
 export const REVIEW_DATASET_DEFAULT_PAGE_SIZE = 20;
 export const REVIEW_DATASET_MAX_PAGE_SIZE = 100;
 
+const reviewDatasetFilterShape = {
+  minRating: z.coerce.number().int().min(1).max(5).optional(),
+  maxRating: z.coerce.number().int().min(1).max(5).optional(),
+  startDate: z.iso.date().optional(),
+  endDate: z.iso.date().optional(),
+};
+
+export type ReviewDatasetFilters = {
+  minRating?: number;
+  maxRating?: number;
+  startDate?: string;
+  endDate?: string;
+};
+
+function rejectBackwardsRanges(filters: ReviewDatasetFilters, ctx: z.RefinementCtx): void {
+  const { minRating, maxRating, startDate, endDate } = filters;
+  if (minRating !== undefined && maxRating !== undefined && minRating > maxRating) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['minRating'],
+      message: 'Minimum rating cannot be higher than maximum rating.',
+    });
+  }
+  if (startDate !== undefined && endDate !== undefined && startDate > endDate) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['startDate'],
+      message: 'Start date cannot be after end date.',
+    });
+  }
+}
+
+/** The filters on their own, as the web form checks them before applying. */
+export const reviewDatasetFiltersSchema = z
+  .object(reviewDatasetFilterShape)
+  .strict()
+  .superRefine(rejectBackwardsRanges);
+
 /**
  * Query for GET /api/analysis-targets/:targetId/reviews/dataset.
- * Strict: an unknown or repeated parameter is rejected instead of ignored.
+ * Strict: an unknown or repeated parameter is rejected instead of ignored, so a
+ * mistyped filter can never quietly return unfiltered results.
  */
 export const reviewDatasetQuerySchema = z
   .object({
@@ -51,8 +90,10 @@ export const reviewDatasetQuerySchema = z
       .min(1)
       .max(REVIEW_DATASET_MAX_PAGE_SIZE)
       .default(REVIEW_DATASET_DEFAULT_PAGE_SIZE),
+    ...reviewDatasetFilterShape,
   })
-  .strict();
+  .strict()
+  .superRefine(rejectBackwardsRanges);
 
 export type ReviewDatasetQuery = z.infer<typeof reviewDatasetQuerySchema>;
 
@@ -66,7 +107,12 @@ export const datasetReviewSchema = z.object({
   reviewUrl: z.string().nullable(),
 });
 
-/** One page of the active (distinct, current) review dataset, newest first. */
+/**
+ * One page of the active (distinct, current) review dataset, newest first.
+ * totalCount and totalPages describe the reviews that match the filters, since
+ * those are what the pages walk through; unfilteredCount is the whole dataset.
+ * With no filters the two counts are equal.
+ */
 export const reviewDatasetPageSchema = z.object({
   target: z.object({
     id: z.uuid(),
@@ -74,10 +120,13 @@ export const reviewDatasetPageSchema = z.object({
     platform: z.literal('google_maps'),
   }),
   reviews: z.array(datasetReviewSchema),
+  /** The filters the server applied, so the page shows exactly what was used. */
+  filters: z.object(reviewDatasetFilterShape),
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1).max(REVIEW_DATASET_MAX_PAGE_SIZE),
   totalCount: z.number().int().min(0),
   totalPages: z.number().int().min(0),
+  unfilteredCount: z.number().int().min(0),
 });
 
 export const reviewDatasetResponseSchema = z.object({ data: reviewDatasetPageSchema });
