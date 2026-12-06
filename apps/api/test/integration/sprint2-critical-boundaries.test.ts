@@ -22,6 +22,10 @@ import type {
 } from '../../src/modules/ingestion/review-source.js';
 import { createQaService } from '../../src/modules/qa/qa.service.js';
 import {
+  createQaHistoryRepository,
+  type QaHistoryRepository,
+} from '../../src/modules/qa/qa-history.repository.js';
+import {
   createReviewsRepository,
   type ReviewsRepository,
 } from '../../src/modules/reviews/reviews.repository.js';
@@ -111,7 +115,20 @@ function createInMemoryPersistence() {
   const runRows = new Map<string, IngestionRun>();
   const reviewRows: Review[] = [];
   let clock = 0;
+  let askOrder = 0;
   const nextDate = () => new Date(Date.UTC(2026, 10, 18, 12, 0, ++clock));
+  const history: QaHistoryRepository = {
+    async reserveAskOrder() {
+      askOrder += 1;
+      return askOrder;
+    },
+    async create(exchange) {
+      return { id: randomUUID(), createdAt: exchange.createdAt };
+    },
+    async findByTarget() {
+      return [];
+    },
+  };
 
   const targets: TargetsRepository = {
     copy: vi.fn(),
@@ -250,6 +267,7 @@ function createInMemoryPersistence() {
     targets,
     runs,
     reviews,
+    history,
     removeReviewById(reviewId: string) {
       const index = reviewRows.findIndex((r) => r.id === reviewId);
       if (index !== -1) reviewRows.splice(index, 1);
@@ -292,6 +310,7 @@ describe('Sprint 2 critical service boundaries (in-memory persistence)', () => {
     const qaService = createQaService({
       targets: store.targets,
       reviews: store.reviews,
+      history: store.history,
       model: fakeModel.model,
       logger,
     });
@@ -705,6 +724,7 @@ describe.skipIf(!hasTestDatabase)(
       const qaService = createQaService({
         targets: targetsRepo,
         reviews: reviewsRepo,
+        history: createQaHistoryRepository(testPrisma),
         model: fakeModel.model,
         logger,
       });

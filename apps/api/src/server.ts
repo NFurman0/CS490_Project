@@ -17,6 +17,7 @@ import {
 } from './modules/ingestion/ingestion.routes.js';
 import { createIngestionService } from './modules/ingestion/ingestion.service.js';
 import { createQaRouter, QA_PATH } from './modules/qa/qa.routes.js';
+import { createQaHistoryRepository } from './modules/qa/qa-history.repository.js';
 import { createQaService } from './modules/qa/qa.service.js';
 import { createReviewsRepository } from './modules/reviews/reviews.repository.js';
 import { createReviewsRouter, REVIEWS_PATH } from './modules/reviews/reviews.routes.js';
@@ -74,6 +75,7 @@ const ingestionService = createIngestionService({
 const qaService = createQaService({
   targets: targetsRepository,
   reviews: reviewsRepository,
+  history: createQaHistoryRepository(prisma),
   model: createGeminiQaModel({
     apiKey: env.GEMINI_API_KEY,
     model: env.LLM_MODEL,

@@ -34,6 +34,15 @@ enum IngestionRunErrorCode {
   @@map("ingestion_error_code")
 }
 
+enum QaOutcome {
+  GROUNDED_ANSWER       @map("grounded_answer")
+  INSUFFICIENT_EVIDENCE @map("insufficient_evidence")
+  OUT_OF_SCOPE_REFUSAL  @map("out_of_scope_refusal")
+  NO_REVIEW_DATA        @map("no_review_data")
+
+  @@map("qa_outcome")
+}
+
 model User {
   id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   clerkUserId String           @unique @map("clerk_user_id")
@@ -54,6 +63,7 @@ model AnalysisTarget {
   ingestionRuns IngestionRun[]
   // Deleting the target cascades to these child rows.
   reviews       Review[]
+  qaExchanges   QaExchange[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("analysis_targets")
@@ -66,15 +76,15 @@ model AnalysisTarget {
 /// result is partial: a later page failed with that code and the reviews collected
 /// before it were kept.
 model IngestionRun {
-  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  targetId    String                 @map("target_id") @db.Uuid
-  status      IngestionRunStatus
-  errorCode   IngestionRunErrorCode? @map("error_code")
-  reviewCount Int                    @default(0) @map("review_count")
-  skippedCount Int                   @default(0) @map("skipped_count")
-  startedAt   DateTime               @default(now()) @map("started_at") @db.Timestamptz(3)
-  completedAt DateTime?              @map("completed_at") @db.Timestamptz(3)
-  target      AnalysisTarget         @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  id           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  targetId     String                 @map("target_id") @db.Uuid
+  status       IngestionRunStatus
+  errorCode    IngestionRunErrorCode? @map("error_code")
+  reviewCount  Int                    @default(0) @map("review_count")
+  skippedCount Int                    @default(0) @map("skipped_count")
+  startedAt    DateTime               @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt  DateTime?              @map("completed_at") @db.Timestamptz(3)
+  target       AnalysisTarget         @relation(fields: [targetId], references: [id], onDelete: Cascade)
 
   @@index([targetId, startedAt(sort: Desc)])
   @@map("ingestion_runs")
@@ -83,22 +93,64 @@ model IngestionRun {
 /// Review ownership is inherited from its non-null parent target; there is no
 /// second owner column that could disagree with the target's owner.
 model Review {
-  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  targetId       String         @map("target_id") @db.Uuid
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  targetId       String             @map("target_id") @db.Uuid
   // Optional source ID helps future duplicate detection without blocking re-ingestion.
-  sourceReviewId String?        @map("source_review_id") @db.Text
-  text           String         @db.Text
+  sourceReviewId String?            @map("source_review_id") @db.Text
+  text           String             @db.Text
   // An integer would round fractional ratings such as 4.5.
   rating         Float
-  reviewerName   String?        @map("reviewer_name") @db.Text
+  reviewerName   String?            @map("reviewer_name") @db.Text
   // The validated source ISO string can be date-only or contain an offset; keep it verbatim.
-  publishedAt    String?        @map("published_at") @db.Text
-  reviewUrl      String?        @map("review_url") @db.Text
+  publishedAt    String?            @map("published_at") @db.Text
+  reviewUrl      String?            @map("review_url") @db.Text
   // Keep optional provider details as JSON without adding provider-specific columns.
-  metadata       Json           @default("{}") @db.JsonB
-  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  target         AnalysisTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  metadata       Json               @default("{}") @db.JsonB
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  target         AnalysisTarget     @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  qaExchanges    QaExchangeReview[]
 
+  @@unique([id, targetId])
   @@index([targetId])
   @@map("reviews")
+}
+
+/// A saved question and its ReviewLens response, owned through its target.
+model QaExchange {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  targetId         String             @map("target_id") @db.Uuid
+  question         String             @db.Text
+  answer           String             @db.Text
+  outcome          QaOutcome
+  askOrder         Int                @unique @default(autoincrement()) @map("ask_order")
+  reviewCount      Int                @map("review_count")
+  reviewsUsed      Int                @map("reviews_used")
+  contextTruncated Boolean            @map("context_truncated")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  target           AnalysisTarget     @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  relevantReviews  QaExchangeReview[]
+
+  @@unique([id, targetId])
+  @@index([targetId, createdAt(sort: Desc)])
+  @@map("qa_exchanges")
+}
+
+/// Stable references to the reviews shown with an exchange. Citation text is
+/// stored only for cited reviews; full review content stays in the Review row.
+model QaExchangeReview {
+  qaExchangeId     String     @map("qa_exchange_id") @db.Uuid
+  targetId         String     @map("target_id") @db.Uuid
+  reviewId         String     @map("review_id") @db.Uuid
+  position         Int
+  cited            Boolean    @default(false)
+  excerpt          String?    @db.Text
+  excerptTruncated Boolean?   @map("excerpt_truncated")
+  quoteVerified    Boolean?   @map("quote_verified")
+  exchange         QaExchange @relation(fields: [qaExchangeId, targetId], references: [id, targetId], onDelete: Cascade)
+  review           Review     @relation(fields: [reviewId, targetId], references: [id, targetId], onDelete: Cascade)
+
+  @@id([qaExchangeId, reviewId])
+  @@unique([qaExchangeId, position])
+  @@index([reviewId])
+  @@map("qa_exchange_reviews")
 }

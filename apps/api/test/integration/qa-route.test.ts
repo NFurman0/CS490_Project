@@ -2,6 +2,7 @@ import { qaAnswerResponseSchema } from '@reviewlens/shared';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../../src/lib/logger.js';
+import { createQaHistoryRepository } from '../../src/modules/qa/qa-history.repository.js';
 import { createQaRouter, QA_PATH } from '../../src/modules/qa/qa.routes.js';
 import { createQaService } from '../../src/modules/qa/qa.service.js';
 import { createReviewsRepository } from '../../src/modules/reviews/reviews.repository.js';
@@ -23,6 +24,7 @@ function appAs(clerkUserId: string | null, fake = createFakeQaModel()) {
   const service = createQaService({
     targets: createTargetsRepository(testPrisma),
     reviews: createReviewsRepository(testPrisma),
+    history: createQaHistoryRepository(testPrisma),
     model: fake.model,
     logger: createLogger('silent'),
   });
