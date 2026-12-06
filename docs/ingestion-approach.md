@@ -100,10 +100,12 @@ failure outcome, the request still returns a generic 500 and the unfinished run 
 
 Runs are **synchronous**: the request waits for SerpApi, bounded by `MAX_REVIEWS_PER_RUN` (default 50, at most 4 searches) and the 15-second timeout per page (Engineering Standards §13).
 
-**Limitations for Sprint 1:**
+**Sprint 1 baseline and S3-009 refresh:**
 
 - Normalized reviews are saved under their owned target in a short transaction with the run's success update (S1-022). The network call runs before the transaction.
-- There is no guard against two runs for the same target at the same time. Re-ingestion and duplicate handling are out of Sprint 1 scope.
+- S3-009: Re-ingestion merges each fetched batch under the existing target. Stable source IDs update the newest matching row, new identities insert, and previously saved reviews absent from a partial or capped batch remain. The owned target row is locked during the short save transaction to serialize concurrent saves; fetching remains outside the lock. Existing historical duplicate rows are left for S3-011.
+- `reviewCount` still means **newly inserted rows in this attempt**; updates do not increase it. The saved-review summary reports the accumulated active dataset independently of the latest run.
+- For missing source IDs, a verified individual Google Maps `/maps/reviews/data=...!1s...` link is used as identity. SerpApi documents `reviews[].link` as a link to that review, and recorded provider responses carry distinct review links. Generic place or contributor links are not identity. Otherwise reviewer name, published date, normalized text and rating form a fallback. Identical anonymous reviews with all these attributes equal cannot be distinguished and may be combined; edited text/rating without a stable link or ID may become a new row. S3-011 owns a more comprehensive durable identity strategy.
 
 ## No substitute data
 

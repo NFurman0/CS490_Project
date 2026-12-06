@@ -91,6 +91,7 @@ export function TargetWorkspacePage() {
   const [loadError, setLoadError] = useState<PageError | null>(null);
   const [startingTargetId, setStartingTargetId] = useState<string | null>(null);
   const [startError, setStartError] = useState<PageError | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
   const [askingVisitId, setAskingVisitId] = useState<string | null>(null);
   const [qaAnswer, setQaAnswer] = useState<{ visitId: string; answer: QaAnswer } | null>(null);
@@ -197,11 +198,7 @@ export function TargetWorkspacePage() {
     summaryEpoch.current += 1;
     setStartingTargetId(requestedId);
     setStartError(null);
-    setWorkspace((current) =>
-      current?.targetId === requestedId
-        ? { ...current, summary: null, summaryError: null }
-        : current,
-    );
+    // The latest attempt is pending, but previously saved reviews stay usable.
     try {
       const run = await startIngestionRun(client, requestedId);
       if (isCurrent()) {
@@ -256,19 +253,21 @@ export function TargetWorkspacePage() {
       if (isCurrent()) {
         try {
           const summary = await getReviewSummary(client, requestedId);
-          if (isCurrent())
+          if (isCurrent()) {
             setWorkspace((current) =>
               current?.targetId === requestedId
                 ? { ...current, summary, summaryError: null }
                 : current,
             );
+            // Reload the browser after the merge without temporarily hiding it.
+            setReviewRevision((revision) => revision + 1);
+          }
         } catch {
           if (isCurrent())
             setWorkspace((current) =>
               current?.targetId === requestedId
                 ? {
                     ...current,
-                    summary: null,
                     summaryError: 'Could not refresh the saved review summary. Try again.',
                   }
                 : current,
@@ -360,11 +359,15 @@ export function TargetWorkspacePage() {
             </section>
             <section className="workspace-panel" aria-label="Saved review summary">
               <h2>Saved review summary</h2>
-              {currentWorkspace.summaryError ? (
+              {currentWorkspace.summaryError && (
                 <p className="form-error-summary" role="alert">
-                  {currentWorkspace.summaryError}
+                  {currentWorkspace.summary
+                    ? `${currentWorkspace.summaryError} Showing the last confirmed summary.`
+                    : currentWorkspace.summaryError}
                 </p>
-              ) : currentWorkspace.summary ? (
+              )}
+              {/* Keep the last confirmed dataset visible if the refresh read fails. */}
+              {currentWorkspace.summary ? (
                 <dl className="workspace-details">
                   <div>
                     <dt>Reviews in active dataset</dt>
@@ -395,13 +398,14 @@ export function TargetWorkspacePage() {
               ) : (
                 <>
                   <p>
-                    <strong>Latest ingestion attempt:</strong> {statusLabel(currentWorkspace.run)}
+                    <strong>Latest ingestion attempt:</strong>{' '}
+                    {isStarting ? 'In progress' : statusLabel(currentWorkspace.run)}
                   </p>
                   {/* The count is inserted rows for this run, not raw source records or a lifetime total. */}
-                  {currentWorkspace.run?.status === 'succeeded' && (
+                  {!isStarting && currentWorkspace.run?.status === 'succeeded' && (
                     <p>{`${currentWorkspace.run.reviewCount} reviews saved in this run.`}</p>
                   )}
-                  {currentWorkspace.run && currentWorkspace.run.skippedCount > 0 && (
+                  {!isStarting && currentWorkspace.run && currentWorkspace.run.skippedCount > 0 && (
                     <p>
                       {currentWorkspace.run.skippedCount} source records skipped because they could
                       not be processed. They were not saved by this attempt and do not add to the
@@ -409,14 +413,15 @@ export function TargetWorkspacePage() {
                     </p>
                   )}
                   {/* A later-page error warns about collection, but does not undo saved reviews. */}
-                  {currentWorkspace.run?.status === 'succeeded' &&
+                  {!isStarting &&
+                    currentWorkspace.run?.status === 'succeeded' &&
                     currentWorkspace.run.errorCode && (
                       <p className="form-error-summary" role="alert">
                         Collection stopped early.{' '}
                         {ingestionMessageFor(currentWorkspace.run.errorCode)}
                       </p>
                     )}
-                  {currentWorkspace.run?.status === 'failed' && (
+                  {!isStarting && currentWorkspace.run?.status === 'failed' && (
                     <p className="form-error-summary" role="alert">
                       {ingestionMessageFor(currentWorkspace.run.errorCode)}
                     </p>
@@ -434,7 +439,11 @@ export function TargetWorkspacePage() {
                 onClick={() => void handleStartIngestion()}
                 type="button"
               >
-                {isStarting ? 'Starting ingestion…' : 'Start ingestion'}
+                {isStarting
+                  ? 'Fetching Latest Reviews…'
+                  : currentWorkspace.run || (currentWorkspace.summary?.reviewCount ?? 0) > 0
+                    ? 'Fetch Latest Reviews'
+                    : 'Start ingestion'}
               </button>
             </section>
             <section className="workspace-panel workspace-qa" aria-label="Review Q&A">
@@ -517,12 +526,11 @@ export function TargetWorkspacePage() {
                 </section>
               )}
             </section>
-            {/* Shown once the summary has loaded. Ingestion clears the summary, so
-                the browser remounts on page 1 and reads the refreshed dataset. */}
+            {/* Keep saved reviews visible during the request; reload only after it settles. */}
             {currentWorkspace.summary && (
               <div className="workspace-panel workspace-reviews">
                 <ReviewBrowser
-                  key={currentWorkspace.target.id}
+                  key={`${currentWorkspace.target.id}:${reviewRevision}`}
                   targetId={currentWorkspace.target.id}
                   targetName={currentWorkspace.target.name}
                 />

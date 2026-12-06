@@ -73,6 +73,8 @@ describe('TargetWorkspacePage', () => {
       pageSize: 20,
       totalCount: 0,
       totalPages: 0,
+      filters: {},
+      unfilteredCount: 0,
     });
     reviewSummary.get.mockResolvedValue({
       target: { id: target.id, name: target.name, platform: 'google_maps' },
@@ -264,7 +266,7 @@ describe('TargetWorkspacePage', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it('does not guess review availability while the saved summary refreshes', async () => {
+  it('keeps the last saved reviews available while the saved summary refreshes', async () => {
     let finishSummary!: (value: typeof emptySummary) => void;
     reviewSummary.get
       .mockResolvedValueOnce({ ...emptySummary, reviewCount: 1 })
@@ -285,14 +287,16 @@ describe('TargetWorkspacePage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
       target: { value: 'Can I ask this?' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
     const qa = screen.getByRole('region', { name: 'Review Q&A' });
-    await waitFor(() => expect(qa).toHaveTextContent('Checking saved reviews'));
+    await waitFor(() => expect(reviewSummary.get).toHaveBeenCalledTimes(2));
     expect(qa).not.toHaveTextContent('There are no saved reviews yet');
-    expect(within(qa).getByRole('textbox', { name: 'Your question' })).toBeDisabled();
-    expect(within(qa).getByRole('button', { name: 'Ask question' })).toBeDisabled();
+    expect(within(qa).getByRole('textbox', { name: 'Your question' })).toBeEnabled();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset1',
+    );
     fireEvent.submit(within(qa).getByRole('button', { name: 'Ask question' }).closest('form')!);
-    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(2);
     finishSummary(emptySummary);
     await waitFor(() => expect(qa).toHaveTextContent('There are no saved reviews yet'));
     expect(within(qa).getByRole('button', { name: 'Ask question' })).toBeDisabled();
@@ -335,7 +339,7 @@ describe('TargetWorkspacePage', () => {
     const qa = screen.getByRole('region', { name: 'Review Q&A' });
     await waitFor(() => expect(qa).toHaveTextContent('Retry with Start ingestion'));
     expect(within(qa).getByRole('textbox', { name: 'Your question' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
     expect(api.post).toHaveBeenCalledTimes(1);
   });
 
@@ -356,10 +360,75 @@ describe('TargetWorkspacePage', () => {
     renderPage();
 
     await screen.findByText('5.0 out of 5');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
-    expect(screen.queryByText('5.0 out of 5')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(screen.getByText('5.0 out of 5')).toBeInTheDocument();
     expect(await screen.findByText('3.0 out of 5')).toBeInTheDocument();
     expect(reviewSummary.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a pending refresh without hiding saved reviews or allowing a second click', async () => {
+    let complete!: (run: typeof succeededRun) => void;
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    renderPage();
+    await screen.findByText('4.3 out of 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(screen.getByRole('button', { name: 'Fetching Latest Reviews…' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Review ingestion' })).toHaveTextContent(
+      'Latest ingestion attempt: In progress',
+    );
+    expect(screen.queryByText('12 reviews saved in this run.')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+    expect(screen.getByRole('region', { name: 'All saved reviews' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fetching Latest Reviews…' }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    complete({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+    expect(await screen.findByText('0 reviews saved in this run.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+  });
+
+  it('keeps saved reviews usable and shows an honest warning after a partial refresh', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({
+      ...succeededRun,
+      id: 'run-2',
+      reviewCount: 1,
+      errorCode: 'PROVIDER_TIMEOUT',
+    });
+    renderPage();
+    await screen.findByText('4.3 out of 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(await screen.findByText('Partially succeeded')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Collection stopped early');
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toBeEnabled();
+  });
+
+  it('shows the last confirmed saved total when the post-refresh summary read fails', async () => {
+    reviewSummary.get
+      .mockResolvedValueOnce({ ...emptySummary, reviewCount: 3, averageRating: 4 })
+      .mockRejectedValueOnce(new ApiError(503, 'Unavailable'));
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+    renderPage();
+    await screen.findByText('4.0 out of 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(await screen.findByText(/Showing the last confirmed summary/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset3',
+    );
+    expect(screen.getByRole('region', { name: 'All saved reviews' })).toBeInTheDocument();
   });
 
   it('shows the active target and its latest ingestion state', async () => {
@@ -389,7 +458,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('No ingestion attempt yet');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(await screen.findByText('12 reviews saved in this run.')).toBeInTheDocument();
     expect(screen.getByText('Succeeded')).toBeInTheDocument();
@@ -459,7 +528,7 @@ describe('TargetWorkspacePage', () => {
     renderPage();
 
     expect(await screen.findByText(/No ingestion attempt yet/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(api.post).toHaveBeenCalledWith('/api/analysis-targets/target-1/ingestion-runs', {});
     expect(await screen.findByRole('alert')).toHaveTextContent(cause);
@@ -504,7 +573,7 @@ describe('TargetWorkspacePage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not load the current ingestion state. Try again.',
     );
-    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
   });
 
   it('does not claim no ingestion attempt when run status is unavailable and saved reviews are zero', async () => {
@@ -533,7 +602,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(await screen.findByText('Failed')).toBeInTheDocument();
     expect(screen.getAllByRole('alert')).toHaveLength(2);
@@ -557,7 +626,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(
       await screen.findByText('Could not confirm the latest ingestion state. Try again.'),
@@ -576,7 +645,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(
       await screen.findByText(
@@ -605,7 +674,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
     await screen.findByText('Checking the latest ingestion state…');
     fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
 
@@ -959,12 +1028,12 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText(/No ingestion attempt yet/);
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Can’t reach ReviewLens right now.');
     });
-    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
   });
 
   it('submits a trimmed question for the active target and displays its answer and context note', async () => {
@@ -1277,6 +1346,8 @@ describe('TargetWorkspacePage', () => {
       pageSize: 20,
       totalCount: texts.length,
       totalPages: texts.length > 0 ? 1 : 0,
+      filters: {},
+      unfilteredCount: texts.length,
     });
 
     it("lists the active target's saved reviews below the workspace panels", async () => {
@@ -1288,7 +1359,8 @@ describe('TargetWorkspacePage', () => {
       expect(await within(browser).findByText('Lovely latte.')).toBeInTheDocument();
       expect(within(browser).getByText('Slow service.')).toBeInTheDocument();
       expect(within(browser).getByText('Showing 1–2 of 2 reviews')).toBeInTheDocument();
-      expect(reviewDataset.get).toHaveBeenCalledWith(api, target.id, 1);
+      // S3-016 passes a fourth filters argument; the selected target/page stay the same.
+      expect(reviewDataset.get.mock.calls[0]?.slice(0, 3)).toEqual([api, target.id, 1]);
     });
 
     it('reloads the browser after an ingestion attempt so it shows the refreshed dataset', async () => {
@@ -1308,8 +1380,13 @@ describe('TargetWorkspacePage', () => {
       expect(await within(browser).findByText(/No saved reviews yet/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
 
-      const refreshed = await screen.findByRole('region', { name: 'All saved reviews' });
-      expect(await within(refreshed).findByText('Fresh review.')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole('region', { name: 'All saved reviews' })).getByText(
+            'Fresh review.',
+          ),
+        ).toBeInTheDocument(),
+      );
       expect(reviewDataset.get).toHaveBeenCalledTimes(2);
     });
 

@@ -1,5 +1,6 @@
 import type { IngestionRun, Prisma, PrismaClient, Review } from '@prisma/client';
 import type { NormalizedReview } from '../ingestion/review-normalizer.js';
+import { reviewIdentity } from './active-review-dataset.js';
 
 /** The owner ID comes from the verified session, never from a review or URL body. */
 export interface ReviewsRepository {
@@ -31,40 +32,62 @@ export function createReviewsRepository(prisma: PrismaClient): ReviewsRepository
       // provider while holding a DB transaction would keep locks open too long.
       // Recheck the parent here in case ownership/deletion changed during fetch.
       return prisma.$transaction(async (tx) => {
-        const target = await tx.analysisTarget.findFirst({ where: { id: targetId, ownerId } });
-        if (!target) throw new Error('Owned target was removed before reviews could be saved.');
+        // Lock the *owned* parent before reading its reviews. Concurrent refreshes
+        // serialize here, without holding a lock during provider/network waiting.
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM analysis_targets
+          WHERE id = ${targetId}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE
+        `;
+        if (locked.length !== 1)
+          throw new Error('Owned target was removed before reviews could be saved.');
 
-        const inserted = await tx.review.createMany({
-          data: reviews.map((review) => ({
-            // Never take the target ID from a review: use the owned target above.
-            targetId: target.id,
+        const existing = await tx.review.findMany({
+          where: { targetId, target: { ownerId } },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        });
+        const byIdentity = new Map(existing.map((row) => [reviewIdentity(row), row]));
+        // Last occurrence in a provider batch wins; existing legacy duplicates
+        // remain untouched except for the newest row (cleanup belongs to S3-011).
+        const batch = new Map(reviews.map((review) => [reviewIdentity(review), review]));
+        let insertedCount = 0;
+        for (const review of batch.values()) {
+          const data = {
             sourceReviewId: review.sourceReviewId,
             text: review.text,
             rating: review.rating,
             reviewerName: review.reviewerName,
             publishedAt: review.publishedAt,
             reviewUrl: review.reviewUrl,
-            // Prisma accepts JSON values, not arbitrary unknown objects. The
-            // provider's JSON metadata is copied through a JSON round-trip.
             metadata: JSON.parse(JSON.stringify(review.metadata)) as Prisma.InputJsonValue,
-          })),
-        });
+          };
+          const prior = byIdentity.get(reviewIdentity(review));
+          if (prior) {
+            await tx.review.update({
+              where: { id: prior.id, targetId, target: { ownerId } },
+              data,
+            });
+          } else {
+            await tx.review.create({ data: { ...data, targetId } });
+            insertedCount += 1;
+          }
+        }
+        // Absence from a capped or stopped-early batch is never evidence of removal.
         // A run counts rows actually inserted, not raw or merely valid reviews.
         // The update must match this owned target's still-running attempt; if it
         // cannot, throwing rolls the inserts back with the rest of the transaction.
         const updated = await tx.ingestionRun.updateMany({
-          where: { id: runId, targetId: target.id, target: { ownerId }, status: 'RUNNING' },
+          where: { id: runId, targetId, target: { ownerId }, status: 'RUNNING' },
           data: {
             status: 'SUCCEEDED',
             errorCode: stoppedEarly,
-            reviewCount: inserted.count,
+            reviewCount: insertedCount,
             skippedCount,
             completedAt: new Date(),
           },
         });
         if (updated.count !== 1) throw new Error('Ingestion run could not be completed.');
         const finished = await tx.ingestionRun.findFirst({
-          where: { id: runId, targetId: target.id, target: { ownerId } },
+          where: { id: runId, targetId, target: { ownerId } },
         });
         if (!finished) throw new Error('Completed ingestion run could not be read.');
         return finished;

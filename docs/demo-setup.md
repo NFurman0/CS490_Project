@@ -116,7 +116,7 @@ For ownership evidence, first prove User A can access the same target that User 
 | Handled source/provider failure or no usable reviews | `201`, `failed`, a reason code and zero reviews for this run. Earlier saved reviews remain.                                                                                                                                                                                                                         |
 | Persistence failure                                  | The insert/finish transaction rolls back; the service attempts to record `failed`, `PERSISTENCE_ERROR`, and zero, then returns a generic `500`. If the database is unavailable, even recording the failure may fail. The workspace refreshes latest-run state and avoids treating an older success as this attempt. |
 
-A `succeeded` run without a warning still does not mean every review at the place was fetched: collection can stop at the configured cap. Re-ingestion appends rows; there is no deduplication constraint on `sourceReviewId`. Repeating the same import can therefore store duplicate reviews. The review GET returns all target rows, while the workspace shows only the latest run's saved count. See [paging and the review cap](ingestion-approach.md#paging-and-the-review-cap). Use deterministic tests for failure evidence rather than exhausting quota or replacing failures with sample reviews.
+A `succeeded` run without a warning still does not mean every review at the place was fetched: collection can stop at the configured cap. S3-009 refreshes merge repeated source review IDs and retain absent rows; legacy duplicates may still exist and missing-ID reviews remain ambiguous. The review GET returns all target rows. The workspace shows the latest run's newly inserted count separately from the accumulated saved-review summary. See [paging and the review cap](ingestion-approach.md#paging-and-the-review-cap). Use deterministic tests for failure evidence rather than exhausting quota or replacing failures with sample reviews.
 
 - [ ] Real Clerk sign-in, return navigation and sign-out pass.
 - [ ] User A and User B create and retain distinct targets; lists and workspaces stay isolated.
@@ -136,7 +136,7 @@ The earlier integration dependencies are merged. Remaining rehearsal work is ver
 - Run the quality gates with all database suites enabled and record the exact revision and results.
 - Verify two real Clerk accounts, separate target lists, owner review retrieval, cross-user denial, and persistence after reload.
 - Verify the workspace's current saved-count and outcome messages; use tests for deterministic failures and partial results.
-- Run a separate multi-page import only when the chosen cap and provider quota permit it. Repeated imports can duplicate stored reviews.
+- Run a separate multi-page import only when the chosen cap and provider quota permit it. Missing-ID ambiguity and historical duplicates remain for S3-011.
 - Verify required CI check enforcement independently of green workflow results.
 
 ## Historical local verification
@@ -175,7 +175,7 @@ This historical rehearsal did not inspect saved review content: review storage w
 
 ## Repeat or recover safely
 
-- Reuse the separate browser profiles and existing rehearsal targets when appropriate. Creating or ingesting again can add records, duplicate existing reviews, or spend more provider searches.
+- Reuse the separate browser profiles and existing rehearsal targets when appropriate. Creating or ingesting again can add new records and spend more provider searches; see S3-011 for missing-ID ambiguity and historical duplicates.
 - There is no `npm run db:reset` script in the current root package. Do not use an assumed reset command to prepare the demo. If a clean target is needed, create a new clearly named target; delete only a disposable owned rehearsal target when its removal is intended.
 - After editing environment files, restart `npm run dev`. For configuration failures, follow the named variables in the startup message without printing their values.
 - If PostgreSQL is unavailable, confirm Docker is running and the configured port is available, then retry `npm run db:up`. Preserve migration failures for investigation; do not reset the database to hide them.
