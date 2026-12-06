@@ -63,12 +63,15 @@ export function createReviewsRouter(service: ReturnType<typeof createReviewsServ
 
   router.get<{ targetId: string }>('/dataset', async (req, res) => {
     const targetId = targetIdFrom(req.params.targetId);
-    const { page, pageSize } = reviewDatasetQuerySchema.parse(req.query);
+    // The strict schema rejects unknown names, so a mistyped filter is a 400,
+    // never a silently unfiltered page.
+    const { page, pageSize, ...filters } = reviewDatasetQuerySchema.parse(req.query);
     const { rows, ...dataset } = await service.dataset(
       currentUser(req).id,
       targetId,
       page,
       pageSize,
+      filters,
     );
     const body: ReviewDatasetPage = { ...dataset, reviews: rows.map(toDatasetReview) };
     res.json({ data: body });

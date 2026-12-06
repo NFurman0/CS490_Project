@@ -1,3 +1,4 @@
+import type { ReviewDatasetFilters } from '@reviewlens/shared';
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
 import type { ReviewsRepository } from './reviews.repository.js';
 import { pageReviewDataset } from './review-dataset.js';
@@ -22,15 +23,23 @@ export function createReviewsService(targets: ReviewTargetLookup, reviews: Revie
         ...summarizeReviews(rows),
       };
     },
-    async dataset(ownerId: string, targetId: string, page: number, pageSize: number) {
+    async dataset(
+      ownerId: string,
+      targetId: string,
+      page: number,
+      pageSize: number,
+      filters: ReviewDatasetFilters = {},
+    ) {
       // Same order as list(): prove ownership of the parent before reading reviews.
+      // Filters only narrow this owned target's rows; they never widen the read.
       const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
       const rows = await reviews.findByTarget(ownerId, target.id);
       return {
         target: { id: target.id, name: target.name, platform: 'google_maps' as const },
+        filters,
         page,
         pageSize,
-        ...pageReviewDataset(rows, page, pageSize),
+        ...pageReviewDataset(rows, page, pageSize, filters),
       };
     },
   };

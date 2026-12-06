@@ -73,6 +73,8 @@ describe('TargetWorkspacePage', () => {
       pageSize: 20,
       totalCount: 0,
       totalPages: 0,
+      filters: {},
+      unfilteredCount: 0,
     });
     reviewSummary.get.mockResolvedValue({
       target: { id: target.id, name: target.name, platform: 'google_maps' },
@@ -1277,6 +1279,8 @@ describe('TargetWorkspacePage', () => {
       pageSize: 20,
       totalCount: texts.length,
       totalPages: texts.length > 0 ? 1 : 0,
+      filters: {},
+      unfilteredCount: texts.length,
     });
 
     it("lists the active target's saved reviews below the workspace panels", async () => {
@@ -1288,7 +1292,7 @@ describe('TargetWorkspacePage', () => {
       expect(await within(browser).findByText('Lovely latte.')).toBeInTheDocument();
       expect(within(browser).getByText('Slow service.')).toBeInTheDocument();
       expect(within(browser).getByText('Showing 1–2 of 2 reviews')).toBeInTheDocument();
-      expect(reviewDataset.get).toHaveBeenCalledWith(api, target.id, 1);
+      expect(reviewDataset.get).toHaveBeenCalledWith(api, target.id, 1, {});
     });
 
     it('reloads the browser after an ingestion attempt so it shows the refreshed dataset', async () => {
