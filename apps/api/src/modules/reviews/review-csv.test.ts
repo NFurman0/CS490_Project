@@ -1,6 +1,6 @@
 import type { Review } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
-import { BOM, reviewsCsvFileName, reviewsToCsv } from './review-csv.js';
+import { BOM, reviewsToCsv } from './review-csv.js';
 
 const HEADER = 'rating,review_text,published_at,reviewer_name,source_review_id,review_url';
 
@@ -72,22 +72,5 @@ describe('reviewsToCsv', () => {
     expect(csv).not.toContain('not exported');
     expect(csv).not.toContain('internal-id');
     expect(csv).not.toContain('target-1');
-  });
-});
-
-describe('reviewsCsvFileName', () => {
-  it.each([
-    ['Blue Bottle Mint Plaza', 'blue-bottle-mint-plaza-reviews.csv'],
-    ['Café Olé — Downtown!', 'cafe-ole-downtown-reviews.csv'],
-    ['  ../../etc/passwd  ', 'etc-passwd-reviews.csv'],
-    ['☕☕☕', 'analysis-reviews.csv'],
-  ])('names %j as %s', (name, expected) => {
-    expect(reviewsCsvFileName(name)).toBe(expected);
-  });
-
-  it('keeps long names to a readable length', () => {
-    const fileName = reviewsCsvFileName('a very long place name '.repeat(10));
-    expect(fileName.length).toBeLessThanOrEqual(72);
-    expect(fileName).toMatch(/^[a-z0-9-]+[a-z0-9]-reviews\.csv$/);
   });
 });

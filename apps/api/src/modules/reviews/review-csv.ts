@@ -38,16 +38,3 @@ export function reviewsToCsv(rows: readonly Review[]): string {
   }
   return `${BOM}${lines.join('\r\n')}\r\n`;
 }
-
-/** `Blue Bottle — Mint Plaza` becomes `blue-bottle-mint-plaza-reviews.csv`. */
-export function reviewsCsvFileName(analysisName: string): string {
-  const slug = analysisName
-    .normalize('NFKD')
-    // NFKD splits "é" into "e" plus a combining mark; \p{M} drops the marks.
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, 60)
-    .replace(/^-+|-+$/g, '');
-  return `${slug || 'analysis'}-reviews.csv`;
-}
