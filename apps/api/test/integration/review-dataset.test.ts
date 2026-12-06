@@ -200,11 +200,95 @@ describe.skipIf(!hasTestDatabase)('review dataset browser (PostgreSQL)', () => {
     expect(JSON.stringify(response.body)).not.toContain('a review 1');
   });
 
+  describe('filters', () => {
+    // seedReviews(…, 5): review i is dated 2026-01-0i and rated (i % 5) + 1,
+    // so ratings by day are 2, 3, 4, 5, 1.
+    async function filtered(clerkUserId: string, targetId: string, query: string) {
+      const response = await request(appFor(clerkUserId))
+        .get(datasetUrl(targetId, query))
+        .expect(200);
+      return reviewDatasetResponseSchema.parse(response.body).data;
+    }
+
+    it('combines rating and date filters, echoes them, and counts only matches', async () => {
+      const target = await createTarget('clerk_a', 'Cafe A');
+      await seedReviews(target.id, 5, 'a');
+
+      const data = await filtered(
+        'clerk_a',
+        target.id,
+        '?minRating=3&maxRating=5&startDate=2026-01-03&endDate=2026-01-05',
+      );
+
+      expect(data.reviews.map((r) => r.text)).toEqual(['a review 4', 'a review 3']);
+      expect(data).toMatchObject({
+        filters: { minRating: 3, maxRating: 5, startDate: '2026-01-03', endDate: '2026-01-05' },
+        totalCount: 2,
+        totalPages: 1,
+        unfilteredCount: 5,
+      });
+    });
+
+    it('returns the complete dataset again once the filters are cleared', async () => {
+      const target = await createTarget('clerk_a', 'Cafe A');
+      await seedReviews(target.id, 5, 'a');
+
+      expect((await filtered('clerk_a', target.id, '?minRating=5')).totalCount).toBe(1);
+      const cleared = await filtered('clerk_a', target.id, '');
+      expect(cleared).toMatchObject({ filters: {}, totalCount: 5, unfilteredCount: 5 });
+    });
+
+    it('returns an empty, successful page when nothing matches', async () => {
+      const target = await createTarget('clerk_a', 'Cafe A');
+      await seedReviews(target.id, 5, 'a');
+
+      const data = await filtered('clerk_a', target.id, '?startDate=2027-01-01');
+      expect(data).toMatchObject({ reviews: [], totalCount: 0, totalPages: 0, unfilteredCount: 5 });
+    });
+
+    it('does not change any stored review', async () => {
+      const target = await createTarget('clerk_a', 'Cafe A');
+      await seedReviews(target.id, 5, 'a');
+      const before = await testPrisma.review.findMany({ orderBy: { id: 'asc' } });
+
+      await filtered('clerk_a', target.id, '?minRating=4&endDate=2026-01-03');
+
+      expect(await testPrisma.review.findMany({ orderBy: { id: 'asc' } })).toEqual(before);
+    });
+
+    it("filters only the requested target's reviews", async () => {
+      const first = await createTarget('clerk_a', 'Cafe A');
+      const second = await createTarget('clerk_a', 'Cafe B');
+      await seedReviews(first.id, 5, 'first');
+      await seedReviews(second.id, 5, 'second');
+
+      const data = await filtered('clerk_a', first.id, '?minRating=4');
+      expect(data.reviews.map((r) => r.text).sort()).toEqual(['first review 3', 'first review 4']);
+      expect(data.unfilteredCount).toBe(5);
+    });
+
+    it("returns 404 for another user's target whatever the filters", async () => {
+      const foreign = await createTarget('clerk_b', 'Cafe B');
+      await seedReviews(foreign.id, 5, 'secret');
+      await createTarget('clerk_a', 'Cafe A');
+
+      const response = await request(appFor('clerk_a'))
+        .get(datasetUrl(foreign.id, '?minRating=1&maxRating=5'))
+        .expect(404);
+      expect(apiErrorResponseSchema.parse(response.body).error.code).toBe('NOT_FOUND');
+      expect(JSON.stringify(response.body)).not.toContain('secret review');
+    });
+  });
+
   it.each([
     ['page 0', '?page=0'],
     ['a page size over the maximum', '?pageSize=101'],
     ['a non-numeric page', '?page=abc'],
     ['an unknown parameter', '?ownerId=someone-else'],
+    ['a rating over 5', '?minRating=6'],
+    ['a backwards rating range', '?minRating=4&maxRating=2'],
+    ['a backwards date range', '?startDate=2026-02-01&endDate=2026-01-01'],
+    ['a mistyped filter name', '?min_rating=4'],
   ])('rejects %s with VALIDATION_FAILED', async (_label, query) => {
     const target = await createTarget('clerk_a', 'Cafe A');
     const response = await request(appFor('clerk_a')).get(datasetUrl(target.id, query)).expect(400);

@@ -28,10 +28,12 @@ function pageOf(page: number, reviews: DatasetReview[], totalCount: number): Rev
   return {
     target,
     reviews,
+    filters: {},
     page,
     pageSize: 2,
     totalCount,
     totalPages: Math.ceil(totalCount / 2),
+    unfilteredCount: totalCount,
   };
 }
 
