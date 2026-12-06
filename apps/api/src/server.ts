@@ -10,6 +10,8 @@ import { createApp } from './app.js';
 import { ConfigError, loadEnv, type Env } from './config/env.js';
 import { createLogger } from './lib/logger.js';
 import { createPrismaClient } from './lib/prisma.js';
+import { ANALYSIS_EXPORT_PATH, createExportsRouter } from './modules/exports/exports.routes.js';
+import { createExportsService } from './modules/exports/exports.service.js';
 import { createIngestionRunsRepository } from './modules/ingestion/ingestion-runs.repository.js';
 import {
   createIngestionRouter,
@@ -64,9 +66,11 @@ const targetsService = createTargetsService({
       timeoutMs: DEFAULT_SOURCE_RESOLUTION_TIMEOUT_MS,
     })) !== null,
 });
+const ingestionRunsRepository = createIngestionRunsRepository(prisma);
+const qaHistoryRepository = createQaHistoryRepository(prisma);
 const ingestionService = createIngestionService({
   targets: targetsRepository,
-  runs: createIngestionRunsRepository(prisma),
+  runs: ingestionRunsRepository,
   reviews: reviewsRepository,
   reviewSource,
   maxReviewsPerRun: env.MAX_REVIEWS_PER_RUN,
@@ -75,7 +79,7 @@ const ingestionService = createIngestionService({
 const qaService = createQaService({
   targets: targetsRepository,
   reviews: reviewsRepository,
-  history: createQaHistoryRepository(prisma),
+  history: qaHistoryRepository,
   model: createGeminiQaModel({
     apiKey: env.GEMINI_API_KEY,
     model: env.LLM_MODEL,
@@ -101,6 +105,17 @@ const app = createApp({
       router: createReviewsRouter(createReviewsService(targetsRepository, reviewsRepository)),
     },
     { path: QA_PATH, router: createQaRouter(qaService) },
+    {
+      path: ANALYSIS_EXPORT_PATH,
+      router: createExportsRouter(
+        createExportsService({
+          targets: targetsRepository,
+          reviews: reviewsRepository,
+          runs: ingestionRunsRepository,
+          history: qaHistoryRepository,
+        }),
+      ),
+    },
   ],
 });
 

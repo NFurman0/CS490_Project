@@ -5,6 +5,7 @@ import { LoadingState } from '../../../components/ui/LoadingState';
 import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE, ingestionMessageFor } from '../../../lib/errors';
+import { ExportAnalysisButton } from '../../exports/components/ExportAnalysisButton';
 import { getLatestIngestionRun, startIngestionRun } from '../../ingestion/api';
 import { askQuestion, getQaHistory, type QaHistoryEntry } from '../../qa/api';
 import { RelevantReviews } from '../../qa/components/RelevantReviews';
@@ -359,7 +360,10 @@ export function TargetWorkspacePage() {
           />
           <div className="workspace-grid">
             <section className="workspace-panel" aria-label="Target details">
-              <h2>Target details</h2>
+              <div className="workspace-panel-heading">
+                <h2>Target details</h2>
+                <ExportAnalysisButton targetId={currentWorkspace.target.id} />
+              </div>
               <AnalysisNameActions
                 key={currentWorkspace.target.id}
                 target={currentWorkspace.target}
