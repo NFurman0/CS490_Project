@@ -92,6 +92,18 @@ describe('createApiClient', () => {
     expect(init?.body).toBe(JSON.stringify({ name: 'Lunch' }));
   });
 
+  it('deletes with the session token and accepts an empty 204 response', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    const path = '/api/analysis-targets/target-1';
+
+    await expect(clientWith(fetchImpl).delete(path)).resolves.toBeUndefined();
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('http://localhost:3000' + path);
+    expect(init?.method).toBe('DELETE');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-123');
+    expect(init?.body).toBeUndefined();
+  });
+
   it('preserves structured field errors for validation feedback', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse(400, {

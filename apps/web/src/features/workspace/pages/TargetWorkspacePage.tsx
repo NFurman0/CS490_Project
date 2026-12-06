@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { IngestionRunResponse, ReviewSummary } from '@reviewlens/shared';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { LoadingState } from '../../../components/ui/LoadingState';
 import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
@@ -11,7 +11,12 @@ import { RelevantReviews } from '../../qa/components/RelevantReviews';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { ReviewBrowser } from '../../reviews/components/ReviewBrowser';
-import { getAnalysisTarget, type AnalysisTargetSummary } from '../../targets/api';
+import {
+  ANALYSIS_TARGETS_CHANGED_EVENT,
+  deleteAnalysisTarget,
+  getAnalysisTarget,
+  type AnalysisTargetSummary,
+} from '../../targets/api';
 import { ActiveTargetHeader } from '../../targets/components/ActiveTargetHeader';
 import { AnalysisNameActions } from '../../targets/components/AnalysisNameActions';
 
@@ -86,6 +91,7 @@ function qaAvailabilityMessage(workspace: WorkspaceData): string | null {
 export function TargetWorkspacePage() {
   const { targetId } = useParams();
   const { key: locationKey } = useLocation();
+  const navigate = useNavigate();
   const client = useApi();
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
   const [loadError, setLoadError] = useState<PageError | null>(null);
@@ -304,6 +310,13 @@ export function TargetWorkspacePage() {
     }
   }
 
+  async function handleDeleteAnalysis(id: string) {
+    const epoch = navigationEpoch.current;
+    await deleteAnalysisTarget(client, id);
+    window.dispatchEvent(new Event(ANALYSIS_TARGETS_CHANGED_EVENT));
+    if (navigationEpoch.current === epoch) void navigate('/analysis-targets', { replace: true });
+  }
+
   async function handleAskQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!targetId || !qaEnabled || !currentQaHistory || isAsking) return;
@@ -363,6 +376,7 @@ export function TargetWorkspacePage() {
               <AnalysisNameActions
                 key={currentWorkspace.target.id}
                 target={currentWorkspace.target}
+                onDelete={handleDeleteAnalysis}
                 onSaved={(target) =>
                   setWorkspace((current) =>
                     current?.targetId === target.id ? { ...current, target } : current,
