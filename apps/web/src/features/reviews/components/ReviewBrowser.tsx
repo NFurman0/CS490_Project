@@ -5,6 +5,7 @@ import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE } from '../../../lib/errors';
 import { getReviewDataset } from '../api';
+import { ExportReviewsButton } from './ExportReviewsButton';
 import { hasFilters, ReviewFilters } from './ReviewFilters';
 import { ReviewMeta } from './ReviewMeta';
 
@@ -102,9 +103,12 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
 
   return (
     <section className="review-browser" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={headingRef} tabIndex={-1}>
-        All saved reviews
-      </h2>
+      <div className="review-browser-heading">
+        <h2 id={headingId} ref={headingRef} tabIndex={-1}>
+          All saved reviews
+        </h2>
+        {data && data.unfilteredCount > 0 && <ExportReviewsButton targetId={targetId} />}
+      </div>
       <p className="field-hint">
         Every review in {targetName}’s current dataset, newest first. These are the same reviews
         used for the summary and Q&A.

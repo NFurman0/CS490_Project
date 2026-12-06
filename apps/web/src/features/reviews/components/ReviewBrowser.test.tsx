@@ -5,10 +5,10 @@ import { ApiError } from '../../../lib/api-client';
 import { ReviewBrowser } from './ReviewBrowser';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
-const dataset = vi.hoisted(() => ({ get: vi.fn() }));
+const dataset = vi.hoisted(() => ({ get: vi.fn(), export: vi.fn() }));
 
 vi.mock('../../../lib/api-context', () => ({ useApi: () => api }));
-vi.mock('../api', () => ({ getReviewDataset: dataset.get }));
+vi.mock('../api', () => ({ getReviewDataset: dataset.get, exportReviewsCsv: dataset.export }));
 
 const target = { id: 'target-1', name: 'My coffee shop', platform: 'google_maps' as const };
 
