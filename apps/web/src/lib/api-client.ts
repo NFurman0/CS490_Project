@@ -15,10 +15,29 @@ export class ApiError extends Error {
   }
 }
 
+export interface DownloadedFile {
+  blob: Blob;
+  /** The server's suggested name, or null when it sent none. */
+  fileName: string | null;
+}
+
 export interface ApiClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
   patch<T>(path: string, body: unknown): Promise<T>;
+  /** A file response, such as an export. Needs the token, so a plain link cannot do it. */
+  download(path: string): Promise<DownloadedFile>;
+}
+
+/**
+ * The plain `filename` of a Content-Disposition header, quoted or not. Path
+ * parts are dropped so a header can never suggest a folder.
+ */
+export function fileNameFrom(header: string | null): string | null {
+  const match = header && /filename\s*=\s*(?:"([^"]*)"|([^;\s]+))/i.exec(header);
+  const name = match ? (match[1] ?? match[2] ?? '') : '';
+  const base = name.split(/[\\/]/).pop()?.trim() ?? '';
+  return base || null;
 }
 
 export interface ApiClientOptions {
@@ -37,13 +56,14 @@ export function createApiClient({
   getToken,
   fetchImpl = (input, init) => fetch(input, init),
 }: ApiClientOptions): ApiClient {
-  async function request<T>(
+  async function send(
     path: string,
     method: 'GET' | 'POST' | 'PATCH',
+    accept: string,
     requestBody?: unknown,
-  ): Promise<T> {
+  ): Promise<Response> {
     const token = await getToken();
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { Accept: accept };
     if (requestBody !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -58,9 +78,9 @@ export function createApiClient({
       throw new ApiError(0, NETWORK_ERROR_MESSAGE, undefined, { cause: error });
     }
 
-    const body: unknown = await response.json().catch(() => null);
-
     if (!response.ok) {
+      // Errors are the JSON envelope even when the success body is a file.
+      const body: unknown = await response.json().catch(() => null);
       const parsed = apiErrorResponseSchema.safeParse(body);
       throw new ApiError(
         response.status,
@@ -70,13 +90,35 @@ export function createApiClient({
         parsed.success ? parsed.data.error.details : undefined,
       );
     }
+    return response;
+  }
+
+  async function request<T>(
+    path: string,
+    method: 'GET' | 'POST' | 'PATCH',
+    requestBody?: unknown,
+  ): Promise<T> {
+    const response = await send(path, method, 'application/json', requestBody);
+    const body: unknown = await response.json().catch(() => null);
     if (body && typeof body === 'object' && 'data' in body) return body.data as T;
     throw new ApiError(response.status, FALLBACK_MESSAGE);
+  }
+
+  async function download(path: string): Promise<DownloadedFile> {
+    const response = await send(path, 'GET', '*/*');
+    let blob: Blob;
+    try {
+      blob = await response.blob();
+    } catch (error) {
+      throw new ApiError(0, NETWORK_ERROR_MESSAGE, undefined, { cause: error });
+    }
+    return { blob, fileName: fileNameFrom(response.headers.get('Content-Disposition')) };
   }
 
   return {
     get: <T>(path: string) => request<T>(path, 'GET'),
     post: <T>(path: string, body: unknown) => request<T>(path, 'POST', body),
     patch: <T>(path: string, body: unknown) => request<T>(path, 'PATCH', body),
+    download,
   };
 }
