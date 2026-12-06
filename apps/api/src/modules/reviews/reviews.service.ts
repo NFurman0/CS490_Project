@@ -1,7 +1,9 @@
 import type { ReviewDatasetFilters } from '@reviewlens/shared';
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
 import type { ReviewsRepository } from './reviews.repository.js';
-import { pageReviewDataset } from './review-dataset.js';
+import { selectActiveReviewRows } from './active-review-dataset.js';
+import { reviewsCsvFileName, reviewsToCsv } from './review-csv.js';
+import { pageReviewDataset, sortNewestFirst } from './review-dataset.js';
 import { summarizeReviews } from './review-summary.js';
 
 export type ReviewTargetLookup = OwnedTargetLookup;
@@ -40,6 +42,20 @@ export function createReviewsService(targets: ReviewTargetLookup, reviews: Revie
         page,
         pageSize,
         ...pageReviewDataset(rows, page, pageSize, filters),
+      };
+    },
+    /**
+     * The whole active dataset as CSV: the same distinct rows as the
+     * summary and browser, newest first. Browser filters do not apply here.
+     */
+    async exportCsv(ownerId: string, targetId: string) {
+      // S3-BR-026: prove ownership before any review row is read.
+      const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
+      // S3-BR-030: the read itself is owner-scoped too.
+      const rows = await reviews.findByTarget(ownerId, target.id);
+      return {
+        fileName: reviewsCsvFileName(target.name),
+        csv: reviewsToCsv(sortNewestFirst(selectActiveReviewRows(rows))),
       };
     },
   };
