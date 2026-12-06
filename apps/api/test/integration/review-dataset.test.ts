@@ -128,14 +128,35 @@ describe.skipIf(!hasTestDatabase)('review dataset browser (PostgreSQL)', () => {
 
   it('shows the latest copy of a re-ingested review once, matching the summary count', async () => {
     const target = await createTarget('clerk_a', 'Cafe A');
+    // Explicit save times: copies saved in the same millisecond would be ordered
+    // by random UUID, so "latest" could flake on fast CI.
+    const savedAt = (second: number) => new Date(`2026-12-01T10:00:0${second}.000Z`);
     await testPrisma.review.create({
-      data: { targetId: target.id, sourceReviewId: 'one', text: 'Old opinion.', rating: 2 },
+      data: {
+        targetId: target.id,
+        sourceReviewId: 'one',
+        text: 'Old opinion.',
+        rating: 2,
+        createdAt: savedAt(1),
+      },
     });
     await testPrisma.review.create({
-      data: { targetId: target.id, sourceReviewId: 'two', text: 'Fine.', rating: 3 },
+      data: {
+        targetId: target.id,
+        sourceReviewId: 'two',
+        text: 'Fine.',
+        rating: 3,
+        createdAt: savedAt(2),
+      },
     });
     await testPrisma.review.create({
-      data: { targetId: target.id, sourceReviewId: 'one', text: 'Updated opinion.', rating: 5 },
+      data: {
+        targetId: target.id,
+        sourceReviewId: 'one',
+        text: 'Updated opinion.',
+        rating: 5,
+        createdAt: savedAt(3),
+      },
     });
     const app = appFor('clerk_a');
 
