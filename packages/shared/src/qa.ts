@@ -72,6 +72,15 @@ export const qaAnswerSchema = z.object({
   relevantReviews: z.array(qaRelevantReviewSchema),
 });
 
-export const qaAnswerResponseSchema = z.object({ data: qaAnswerSchema });
+export const qaHistoryEntrySchema = qaAnswerSchema.extend({
+  id: z.uuid(),
+  question: z.string().trim().min(1).max(QA_QUESTION_MAX_LENGTH),
+  createdAt: z.iso.datetime(),
+});
+
+export const qaAnswerResponseSchema = z.object({ data: qaHistoryEntrySchema });
+export const qaHistoryResponseSchema = z.object({ data: z.array(qaHistoryEntrySchema) });
 
 export type QaAnswerResponse = z.infer<typeof qaAnswerResponseSchema>;
+export type QaHistoryEntry = z.infer<typeof qaHistoryEntrySchema>;
+export type QaHistoryResponse = z.infer<typeof qaHistoryResponseSchema>;

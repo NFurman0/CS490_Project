@@ -1,7 +1,9 @@
-import type { Logger } from '../../lib/logger.js';
+import type { QaHistoryEntry } from '@reviewlens/shared';
 import { AppError } from '../../lib/errors.js';
+import type { Logger } from '../../lib/logger.js';
 import type { ReviewsRepository } from '../reviews/reviews.repository.js';
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
+import type { QaHistoryRepository } from './qa-history.repository.js';
 import { buildReviewContext, DEFAULT_CONTEXT_TOKEN_BUDGET } from './qa-context.js';
 import { selectEvidence, type QaEvidence } from './qa-evidence.js';
 import { selectRelevantReviews, type QaRelevantReview } from './qa-relevant.js';
@@ -14,6 +16,7 @@ import {
 export interface QaServiceDependencies {
   targets: OwnedTargetLookup;
   reviews: Pick<ReviewsRepository, 'findByTarget'>;
+  history: QaHistoryRepository;
   model: QaModel;
   logger: Logger;
   buildSystemPrompt?: (target: PromptTarget) => string;
@@ -29,7 +32,8 @@ export interface QaAnswer {
   /** Distinct reviews the target has (duplicates from repeated ingestion removed). */
   reviewCount: number;
   /** How much of the dataset the answer was based on, so the UI can say so when trimmed. */
-  context: { reviewsUsed: number; truncated: boolean }; /**
+  context: { reviewsUsed: number; truncated: boolean };
+  /**
    * Verified reviews supporting a grounded answer. Empty for every other
    * outcome. Built from persisted rows, never from model-supplied text.
    */
@@ -52,20 +56,44 @@ const AI_UNAVAILABLE_MESSAGE =
 export function createQaService({
   targets,
   reviews,
+  history,
   model,
   logger,
   buildSystemPrompt = defaultBuildSystemPrompt,
   contextTokenBudget = DEFAULT_CONTEXT_TOKEN_BUDGET,
 }: QaServiceDependencies) {
   return {
-    async ask(ownerId: string, targetId: string, question: string): Promise<QaAnswer> {
+    async ask(ownerId: string, targetId: string, question: string): Promise<QaHistoryEntry> {
       // Ownership first: another user's target fails before any review is read.
       const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
+      const askedAt = new Date();
+      const askOrder = await history.reserveAskOrder();
       const rows = await reviews.findByTarget(ownerId, target.id);
       const summary = { id: target.id, name: target.name, platform: target.platform };
+      const saveAnswer = async (answer: QaAnswer): Promise<QaHistoryEntry> => {
+        const saved = await history.create({
+          targetId: target.id,
+          askOrder,
+          question,
+          answer: answer.answer,
+          outcome: answer.outcome,
+          reviewCount: answer.reviewCount,
+          reviewsUsed: answer.context.reviewsUsed,
+          contextTruncated: answer.context.truncated,
+          createdAt: askedAt,
+          evidence: answer.evidence,
+          relevantReviews: answer.relevantReviews,
+        });
+        return {
+          ...answer,
+          id: saved.id,
+          question,
+          createdAt: saved.createdAt.toISOString(),
+        };
+      };
 
       if (rows.length === 0) {
-        return {
+        return saveAnswer({
           target: summary,
           outcome: 'no_review_data',
           answer:
@@ -74,7 +102,7 @@ export function createQaService({
           context: { reviewsUsed: 0, truncated: false },
           evidence: [],
           relevantReviews: [],
-        };
+        });
       }
 
       // Built fresh for every question from this target's rows only: nothing from an
@@ -83,7 +111,7 @@ export function createQaService({
       if (context.reviews.length === 0) {
         // A restrictive budget can exclude every saved review. Never ask the model
         // to answer with empty context, or misreport the saved dataset as empty.
-        return {
+        return saveAnswer({
           target: summary,
           outcome: 'insufficient_evidence',
           answer:
@@ -92,7 +120,7 @@ export function createQaService({
           context: { reviewsUsed: 0, truncated: true },
           evidence: [],
           relevantReviews: [],
-        };
+        });
       }
       if (context.truncated) {
         logger.info(
@@ -140,7 +168,7 @@ export function createQaService({
         target.id,
       );
 
-      return {
+      return saveAnswer({
         target: summary,
         outcome: parsed.data.outcome,
         answer: parsed.data.answer,
@@ -148,7 +176,12 @@ export function createQaService({
         context: { reviewsUsed: context.reviews.length, truncated: context.truncated },
         evidence,
         relevantReviews,
-      };
+      });
+    },
+
+    async getHistory(ownerId: string, targetId: string): Promise<QaHistoryEntry[]> {
+      const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
+      return history.findByTarget(target.id);
     },
   };
 }

@@ -128,6 +128,6 @@ AI coding tools: Follow these standards and existing project patterns; preserve 
 
 - Place the Q&A form in the active AnalysisTarget workspace and keep that target's name visible beside the question field.
 - Use a labeled multiline question field and an explicit "Ask question" action. Show required-field feedback, disable duplicate submissions, and display a visible processing state.
-- Show one response at a time; persistent chat history is not required. Label the response outcome (grounded answer, insufficient evidence, out-of-scope refusal, or no review data).
+- Show the active AnalysisTarget's saved Q&A history in question order, including each question and response. Switching targets replaces the visible history with the newly selected target's history. Label each response outcome (grounded answer, insufficient evidence, out-of-scope refusal, or no review data).
 - When the answer is based on a trimmed review context, show the number of reviews used and the total available.
 - Render answers as text, not HTML, and use safe user-facing API errors.

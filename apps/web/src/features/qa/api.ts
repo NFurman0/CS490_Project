@@ -44,10 +44,23 @@ export interface QaAnswer {
   relevantReviews?: QaRelevantReview[];
 }
 
+export interface QaHistoryEntry extends QaAnswer {
+  id: string;
+  question: string;
+  createdAt: string;
+}
+
 export function askQuestion(
   client: Pick<ApiClient, 'post'>,
   targetId: string,
   question: string,
-): Promise<QaAnswer> {
+): Promise<QaHistoryEntry> {
   return client.post(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa`, { question });
+}
+
+export function getQaHistory(
+  client: Pick<ApiClient, 'get'>,
+  targetId: string,
+): Promise<QaHistoryEntry[]> {
+  return client.get(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa`);
 }

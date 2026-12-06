@@ -74,12 +74,13 @@ Every entity except the health check is user-scoped (S1-BR-007).
 | `AnalysisTarget` | Directly: `owner_id` → `users.id`, `NOT NULL` | Accessible only when `ownerId` matches `req.user.id` |
 | `IngestionRun` | Transitively, through `target_id` → `analysis_targets` | Accessible only through an owned target |
 | `Review` | Transitively, through `target_id` (and `ingestion_run_id`) | Accessible only through an owned target |
-| `ChatSession` / `ChatMessage` (Sprint 2, if built) | Transitively, through the target | Same as above |
+| `QaExchange` | Transitively, through `target_id` → `analysis_targets` | Accessible only through an owned target |
+| `QaExchangeReview` | Through its Q&A exchange and referenced review, both on the same target | A database composite foreign key prevents cross-target evidence references |
 
 Rules for transitive ownership:
 
-- Child records (`IngestionRun`, `Review`) are **never** looked up or modified by their own ID alone. The parent target's ownership is checked first, every time (Section 4.3).
-- Foreign keys are `NOT NULL` with `onDelete: Cascade` from target to children, so deleting a target cannot leave orphaned reviews that no ownership check can reach.
+- Child records (`IngestionRun`, `Review`, `QaExchange`, `QaExchangeReview`) are **never** looked up or modified by their own ID alone. The parent target's ownership is checked first, every time (Section 4.3).
+- Foreign keys are `NOT NULL` with `onDelete: Cascade` from target to children, so deleting a target cannot leave orphaned child rows that no ownership check can reach.
 - **Review content is protected user data**, not just metadata. In Sprint 2, the Q&A context sent to the LLM must be built only from reviews of the active, owned target, and that boundary is enforced before the model is called (Technical Spec 3.3).
 
 ---
@@ -144,6 +145,8 @@ async function startIngestion(ownerId: string, targetId: string) {
 ```
 
 The order matters: a request against another user's target fails **before** any IngestionRun is created or the SerpApi adapter is called (S1-019).
+
+Q&A history reads and writes follow the same boundary: both `GET` and `POST /analysis-targets/:targetId/qa` call `getOwnedTargetOrThrow` before reading or creating `QaExchange` rows. History is queried by that verified target, never by an exchange ID supplied by the client.
 
 ### 4.4 Cross-user access returns 404
 

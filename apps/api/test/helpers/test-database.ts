@@ -57,6 +57,8 @@ export async function resetDatabase(): Promise<void> {
   }
   // Reviews are new child rows. Delete them only after verifying the *connected*
   // database above; checking the URL alone would not guard a misdirected DB.
+  await testPrisma.qaExchangeReview.deleteMany();
+  await testPrisma.qaExchange.deleteMany();
   await testPrisma.review.deleteMany();
   await testPrisma.ingestionRun.deleteMany();
   await testPrisma.analysisTarget.deleteMany();

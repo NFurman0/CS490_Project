@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../../src/lib/logger.js';
 import { estimateReviewTokens } from '../../src/modules/qa/qa-context.js';
+import { createQaHistoryRepository } from '../../src/modules/qa/qa-history.repository.js';
 import { createQaService } from '../../src/modules/qa/qa.service.js';
 import { createReviewsRepository } from '../../src/modules/reviews/reviews.repository.js';
 import { createTargetsRepository } from '../../src/modules/targets/targets.repository.js';
@@ -13,6 +14,7 @@ function serviceWith(contextTokenBudget?: number) {
   const service = createQaService({
     targets: createTargetsRepository(testPrisma),
     reviews: createReviewsRepository(testPrisma),
+    history: createQaHistoryRepository(testPrisma),
     model: fake.model,
     logger: createLogger('silent'),
     contextTokenBudget,

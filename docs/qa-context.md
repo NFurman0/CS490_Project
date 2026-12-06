@@ -25,9 +25,9 @@ No layer keeps review context from one question to the next, so reviews from a p
 
 | Layer | Holds Q&A state? | Why it cannot go stale |
 | --- | --- | --- |
-| Frontend | Per visit only | `TargetWorkspacePage` keys the question draft, answer, and errors by `visitId` (location key + target ID), so none of them render after a switch. A response that arrives after a switch is dropped (`navigationEpoch`), and one naming a different target is rejected. |
-| Backend session | No | Each request carries the user (from auth), target (from the URL), and question. The Q&A service keeps no per-user or per-target state between calls. |
-| Database | Source of truth | `findByTarget` filters by `targetId` and owner in SQL, and is read again for every question. |
+| Frontend | Target-scoped history and per-visit form state | `TargetWorkspacePage` keys history, the question draft, and errors by `visitId` (location key + target ID). A target switch loads that target's history and never renders the previous target's entries. A response that arrives after a switch is dropped (`navigationEpoch`), and one naming a different target is rejected. |
+| Backend session | No | Each request carries the authenticated user and target from the URL. The Q&A service checks target ownership before asking or returning history. |
+| Database | Source of truth | `QaExchange` records and ordered `QaExchangeReview` references are scoped by `targetId`; the history repository orders by the reserved ask sequence. Review context is still rebuilt from owner-scoped persisted reviews for every question. |
 | Retrieval index | None | Context is the whole deduplicated dataset (see above). There are no embeddings or vector store. |
 | External AI | No | The Gemini adapter makes one `generateContent` call per question containing only the current question and reviews. It does not use chat sessions, history, or cached content. |
 
@@ -68,4 +68,4 @@ The model request includes `availableReviewCount`, and the service's answer incl
 
 ## Web integration status
 
-The web workspace expects `POST /api/analysis-targets/:targetId/qa` with `{ "question": string }` and the `QaAnswer` shape returned by `createQaService`. The current API server does not mount a Q&A route or configure a production `QaModel` adapter, so this client contract cannot return live answers until that backend integration is implemented.
+The web workspace uses `GET /api/analysis-targets/:targetId/qa` to restore the target's ordered `QaHistoryEntry[]`, and `POST` to submit `{ "question": string }`. A successful POST saves and returns the new history entry. Both operations require an owned target; the Gemini adapter remains the production model implementation.
