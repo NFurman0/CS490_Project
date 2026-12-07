@@ -66,3 +66,10 @@ export function getQaHistory(
 ): Promise<QaHistoryEntry[]> {
   return client.get(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa`);
 }
+
+export async function clearQaHistory(
+  client: Pick<ApiClient, 'post'>,
+  targetId: string,
+): Promise<void> {
+  await client.post(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa/clear`, {});
+}

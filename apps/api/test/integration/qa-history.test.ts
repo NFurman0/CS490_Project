@@ -43,6 +43,103 @@ describe.skipIf(!hasTestDatabase)('Q&A history API (database)', () => {
     await testPrisma.$disconnect();
   });
 
+  it('clears only the owned target history and citation links, preserves analysis data, and allows new questions', async () => {
+    const first = await seedTargetWithReviews('clerk_a', 'First analysis', [
+      { text: 'Excellent coffee.', rating: 5 },
+    ]);
+    const second = await seedTargetWithReviews('clerk_a', 'Second analysis', [
+      { text: 'Friendly staff.', rating: 4 },
+    ]);
+    await testPrisma.ingestionRun.create({
+      data: {
+        targetId: first.target.id,
+        status: 'SUCCEEDED',
+        reviewCount: 1,
+        completedAt: new Date(),
+      },
+    });
+    const fake = createFakeQaModel(({ reviews }) => ({
+      outcome: 'grounded_answer',
+      answer: 'Customers praise the coffee.',
+      evidence: [{ reviewId: reviews[0]!.id, quote: reviews[0]!.text }],
+      relevantReviewIds: [reviews[0]!.id],
+    }));
+    const { app } = appAs('clerk_a', fake);
+    for (const target of [first.target, second.target]) {
+      await request(app)
+        .post(qaUrl(target.id))
+        .send({ question: 'What do customers like?' })
+        .expect(200);
+    }
+    expect(
+      await testPrisma.qaExchangeReview.count({ where: { targetId: first.target.id } }),
+    ).toBeGreaterThan(0);
+    const snapshot = async () => ({
+      target: await testPrisma.analysisTarget.findUnique({ where: { id: first.target.id } }),
+      reviews: await testPrisma.review.findMany({ where: { targetId: first.target.id } }),
+      runs: await testPrisma.ingestionRun.findMany({ where: { targetId: first.target.id } }),
+    });
+    const before = await snapshot();
+    await request(app)
+      .post(`${qaUrl(first.target.id)}/clear`)
+      .send({})
+      .expect(200, { data: null });
+    expect(await snapshot()).toEqual(before);
+    expect(await testPrisma.qaExchangeReview.count({ where: { targetId: first.target.id } })).toBe(
+      0,
+    );
+    expect(await testPrisma.qaExchange.count({ where: { targetId: first.target.id } })).toBe(0);
+    expect(await testPrisma.qaExchange.count({ where: { targetId: second.target.id } })).toBe(1);
+    // A fresh app instance observes the durable clear, and repeating it is safe.
+    await request(appAs('clerk_a').app).get(qaUrl(first.target.id)).expect(200, { data: [] });
+    await request(app)
+      .post(`${qaUrl(first.target.id)}/clear`)
+      .send({})
+      .expect(200);
+    await request(app)
+      .post(qaUrl(first.target.id))
+      .send({ question: 'How is the coffee now?' })
+      .expect(200);
+    const reopened = await request(app).get(qaUrl(first.target.id)).expect(200);
+    expect(reopened.body.data.map((entry: { question: string }) => entry.question)).toEqual([
+      'How is the coffee now?',
+    ]);
+  });
+
+  it('rejects anonymous, cross-user, missing, malformed, and forged-owner clear requests without changing history', async () => {
+    const { target } = await seedTargetWithReviews('clerk_a', 'Private analysis', [
+      { text: 'Private review.', rating: 4 },
+    ]);
+    const { app } = appAs('clerk_a');
+    await request(app).post(qaUrl(target.id)).send({ question: 'Private question?' }).expect(200);
+    const before = await testPrisma.qaExchange.findMany();
+    const denied = await request(appAs('clerk_b').app)
+      .post(`${qaUrl(target.id)}/clear`)
+      .send({})
+      .expect(404);
+    const missing = await request(app)
+      .post(`${qaUrl('00000000-0000-4000-8000-000000000000')}/clear`)
+      .send({})
+      .expect(404);
+    expect(denied.body.error.code).toBe(missing.body.error.code);
+    await request(appAs(null).app)
+      .post(`${qaUrl(target.id)}/clear`)
+      .send({})
+      .expect(401);
+    await request(app)
+      .post(`${qaUrl('bad-id')}/clear`)
+      .send({})
+      .expect(404);
+    await request(app)
+      .post(`${qaUrl(target.id)}/clear`)
+      .send({ ownerId: 'forged' })
+      .expect(400);
+    expect(JSON.stringify(denied.body)).not.toMatch(
+      /Private analysis|Private question|Private review/,
+    );
+    expect(await testPrisma.qaExchange.findMany()).toEqual(before);
+  });
+
   it('restores questions in ask order for each owned target across model completion order', async () => {
     const first = await seedTargetWithReviews('clerk_a', 'Volt Phone', [
       { text: 'Battery lasts all weekend.', rating: 5 },

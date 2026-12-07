@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { IngestionRunResponse, ReviewSummary } from '@reviewlens/shared';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { LoadingState } from '../../../components/ui/LoadingState';
 import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE, ingestionMessageFor } from '../../../lib/errors';
 import { getLatestIngestionRun, startIngestionRun } from '../../ingestion/api';
-import { askQuestion, getQaHistory, type QaHistoryEntry } from '../../qa/api';
+import { askQuestion, clearQaHistory, getQaHistory, type QaHistoryEntry } from '../../qa/api';
 import { RelevantReviews } from '../../qa/components/RelevantReviews';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { ReviewBrowser } from '../../reviews/components/ReviewBrowser';
 import { EditedReviewBadge } from '../../reviews/components/EditedReviewBadge';
-import { getAnalysisTarget, type AnalysisTargetSummary } from '../../targets/api';
+import {
+  ANALYSIS_TARGETS_CHANGED_EVENT,
+  deleteAnalysisTarget,
+  getAnalysisTarget,
+  type AnalysisTargetSummary,
+} from '../../targets/api';
 import { ActiveTargetHeader } from '../../targets/components/ActiveTargetHeader';
 import { AnalysisNameActions } from '../../targets/components/AnalysisNameActions';
 
@@ -99,6 +104,7 @@ function qaAvailabilityMessage(workspace: WorkspaceData): string | null {
 export function TargetWorkspacePage() {
   const { targetId } = useParams();
   const { key: locationKey } = useLocation();
+  const navigate = useNavigate();
   const client = useApi();
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
   const [loadError, setLoadError] = useState<PageError | null>(null);
@@ -113,6 +119,10 @@ export function TargetWorkspacePage() {
   } | null>(null);
   const [qaHistoryLoadingVisitId, setQaHistoryLoadingVisitId] = useState<string | null>(null);
   const [qaError, setQaError] = useState<QaPageError | null>(null);
+  const [clearConfirmationVisitId, setClearConfirmationVisitId] = useState<string | null>(null);
+  const [clearingVisitId, setClearingVisitId] = useState<string | null>(null);
+  const [clearError, setClearError] = useState<QaPageError | null>(null);
+  const [clearedVisitId, setClearedVisitId] = useState<string | null>(null);
   const navigationEpoch = useRef(0);
   const summaryEpoch = useRef(0);
   const qaHistoryEpoch = useRef(0);
@@ -137,6 +147,9 @@ export function TargetWorkspacePage() {
       ? 'Enter a question about this target’s reviews.'
       : null;
   const isAsking = askingVisitId === qaVisitId;
+  const isClearing = clearingVisitId === qaVisitId;
+  const isConfirmingClear = clearConfirmationVisitId === qaVisitId;
+  const currentClearError = clearError?.visitId === qaVisitId ? clearError.message : null;
   const currentQaHistory = qaHistory?.visitId === qaVisitId ? qaHistory : null;
   const currentQaEntries = currentQaHistory?.entries ?? [];
   const isQaHistoryLoading = qaHistoryLoadingVisitId === qaVisitId && currentQaHistory === null;
@@ -349,9 +362,16 @@ export function TargetWorkspacePage() {
     }
   }
 
+  async function handleDeleteAnalysis(id: string) {
+    const epoch = navigationEpoch.current;
+    await deleteAnalysisTarget(client, id);
+    window.dispatchEvent(new Event(ANALYSIS_TARGETS_CHANGED_EVENT));
+    if (navigationEpoch.current === epoch) void navigate('/analysis-targets', { replace: true });
+  }
+
   async function handleAskQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!targetId || !qaEnabled || !currentQaHistory || isAsking) return;
+    if (!targetId || !qaEnabled || !currentQaHistory || isAsking || isClearing) return;
 
     const question = currentQuestion.value.trim();
     setQuestionDraft({ ...currentQuestion, visitId: qaVisitId, touched: true });
@@ -361,6 +381,7 @@ export function TargetWorkspacePage() {
     const epoch = navigationEpoch.current;
     const isCurrent = () => navigationEpoch.current === epoch;
     setAskingVisitId(qaVisitId);
+    setClearedVisitId(null);
     setQaError(null);
     try {
       const answer = await askQuestion(client, requestedId, question);
@@ -382,6 +403,25 @@ export function TargetWorkspacePage() {
       if (isCurrent()) {
         setAskingVisitId((current) => (current === qaVisitId ? null : current));
       }
+    }
+  }
+
+  async function handleClearHistory() {
+    if (!targetId || !isConfirmingClear || isAsking || isClearing) return;
+    const epoch = navigationEpoch.current;
+    const isCurrent = () => navigationEpoch.current === epoch;
+    setClearingVisitId(qaVisitId);
+    setClearError(null);
+    try {
+      await clearQaHistory(client, targetId);
+      if (!isCurrent()) return;
+      setQaHistory({ visitId: qaVisitId, entries: [] });
+      setClearConfirmationVisitId(null);
+      setClearedVisitId(qaVisitId);
+    } catch (error) {
+      if (isCurrent()) setClearError({ visitId: qaVisitId, message: errorMessage(error) });
+    } finally {
+      setClearingVisitId((current) => (current === qaVisitId ? null : current));
     }
   }
 
@@ -408,6 +448,7 @@ export function TargetWorkspacePage() {
               <AnalysisNameActions
                 key={currentWorkspace.target.id}
                 target={currentWorkspace.target}
+                onDelete={handleDeleteAnalysis}
                 onSaved={(target) =>
                   setWorkspace((current) =>
                     current?.targetId === target.id ? { ...current, target } : current,
@@ -564,7 +605,7 @@ export function TargetWorkspacePage() {
                     }
                     rows={4}
                     value={currentQuestion.value}
-                    disabled={!qaEnabled || !currentQaHistory || isAsking}
+                    disabled={!qaEnabled || !currentQaHistory || isAsking || isClearing}
                   />
                   {questionError && (
                     <p className="field-error" id="qa-question-error" role="alert">
@@ -575,7 +616,11 @@ export function TargetWorkspacePage() {
                 <button
                   className="button button-primary"
                   disabled={
-                    !qaEnabled || !currentQaHistory || !currentQuestion.value.trim() || isAsking
+                    !qaEnabled ||
+                    !currentQaHistory ||
+                    !currentQuestion.value.trim() ||
+                    isAsking ||
+                    isClearing
                   }
                   type="submit"
                 >
@@ -588,6 +633,52 @@ export function TargetWorkspacePage() {
                   {currentQaError}
                 </p>
               )}
+              <button
+                className="button"
+                type="button"
+                disabled={
+                  currentQaEntries.length === 0 || isAsking || isClearing || isConfirmingClear
+                }
+                onClick={() => {
+                  setClearConfirmationVisitId(qaVisitId);
+                  setClearError(null);
+                }}
+              >
+                Clear Q&A history
+              </button>
+              {isConfirmingClear && (
+                <div role="group" aria-label="Confirm clearing Q&A history">
+                  <p>
+                    Delete all saved questions and answers for {currentWorkspace.target.name}? This
+                    cannot be undone.
+                  </p>
+                  <button
+                    className="button"
+                    type="button"
+                    disabled={isAsking || isClearing}
+                    onClick={() => void handleClearHistory()}
+                  >
+                    {isClearing ? 'Clearing history…' : 'Confirm clear history'}
+                  </button>
+                  <button
+                    className="button"
+                    type="button"
+                    disabled={isClearing}
+                    onClick={() => {
+                      setClearConfirmationVisitId(null);
+                      setClearError(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+              {currentClearError && (
+                <p className="form-error-summary" role="alert">
+                  {currentClearError}
+                </p>
+              )}
+              {clearedVisitId === qaVisitId && <p role="status">Q&A history cleared.</p>}
               {currentQaEntries.length > 0 && (
                 <ol aria-label="Question history" className="qa-history" aria-live="polite">
                   {currentQaEntries.map((entry, index) => (

@@ -19,6 +19,7 @@ export interface QaHistoryRepository {
   reserveAskOrder(): Promise<number>;
   create(exchange: NewQaExchange): Promise<{ id: string; createdAt: Date }>;
   findByTarget(targetId: string): Promise<QaHistoryEntry[]>;
+  clearByTarget(ownerId: string, targetId: string): Promise<void>;
 }
 
 const outcomeToDatabase: Record<
@@ -111,6 +112,10 @@ export function createQaHistoryRepository(
   prisma: Pick<PrismaClient, '$queryRaw' | '$transaction' | 'qaExchange'>,
 ): QaHistoryRepository {
   return {
+    async clearByTarget(ownerId, targetId) {
+      // Citation links cascade from exchanges. Reviews and the target remain intact.
+      await prisma.qaExchange.deleteMany({ where: { targetId, target: { ownerId } } });
+    },
     async reserveAskOrder() {
       const [row] = await prisma.$queryRaw<{ askOrder: number }[]>`
         SELECT nextval(pg_get_serial_sequence('qa_exchanges', 'ask_order'))::int AS "askOrder"

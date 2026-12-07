@@ -197,7 +197,9 @@ describe.skipIf(!hasTestDatabase)('AnalysisTarget persistence', () => {
     });
 
     await request(asA).delete(`/api/analysis-targets/${target.id}`).expect(204);
-    await expect(targetsRepository.findById(ownerAId, target.id)).resolves.toBeNull();
+    await request(asA).get(`/api/analysis-targets/${target.id}`).expect(404);
+    await request(asA).get('/api/analysis-targets').expect(200, { data: [] });
+    await request(asA).get('/api/analysis-targets/recent').expect(200, { data: [] });
   });
 
   it('requires authentication before reading or deleting a target', async () => {

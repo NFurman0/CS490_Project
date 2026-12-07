@@ -158,6 +158,11 @@ body {
   background: #5a6268;
 }
 
+.button-danger {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
 .button:focus-visible {
   outline: 0.1875em solid var(--color-primary);
   outline-offset: 0.125em;
@@ -696,6 +701,107 @@ body {
 
 .review-browser-error .button {
   margin-top: var(--space-1);
+}
+
+.review-browser-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.review-export {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.review-export-error {
+  margin: 0.25em 0 0;
+  color: var(--color-error);
+  font-size: 0.875em;
+}
+
+/* Quiet, square icon button; the label lives in .icon-tooltip. */
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.75em;
+  block-size: 2.75em;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0.375em;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.icon-button svg {
+  inline-size: 1.6em;
+  block-size: 1.6em;
+}
+
+.icon-button:hover {
+  background: #eef2f8;
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.icon-button:focus-visible {
+  outline: 0.1875em solid var(--color-primary);
+  outline-offset: 0.125em;
+}
+
+.icon-button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* Small black label under the icon, right-aligned so it never leaves the page. */
+.icon-tooltip {
+  position: absolute;
+  inset-block-start: calc(100% + 0.5em);
+  inset-inline-end: 0;
+  z-index: 10;
+  padding: 0.3em 0.6em;
+  border-radius: 0.25em;
+  background: #111111;
+  color: #ffffff;
+  font-size: 0.8125em;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-0.25em);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+/* Arrow pointing up at the icon. */
+.icon-tooltip::before {
+  content: '';
+  position: absolute;
+  inset-block-end: 100%;
+  /* Half the button width (in tooltip em) minus half the arrow: centred on the icon. */
+  inset-inline-end: 1.35em;
+  border: 0.35em solid transparent;
+  border-block-end-color: #111111;
+}
+
+.icon-button:hover .icon-tooltip,
+.icon-button:focus-visible .icon-tooltip {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-tooltip {
+    transition: none;
+  }
 }
 
 .workspace-panel h2 {
