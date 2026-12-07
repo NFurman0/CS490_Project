@@ -19,6 +19,12 @@ import { createIngestionService } from './modules/ingestion/ingestion.service.js
 import { createQaRouter, QA_PATH } from './modules/qa/qa.routes.js';
 import { createQaHistoryRepository } from './modules/qa/qa-history.repository.js';
 import { createQaService } from './modules/qa/qa.service.js';
+import { createQuickQuestionsRepository } from './modules/quick-questions/quick-questions.repository.js';
+import {
+  createQuickQuestionsRouter,
+  QUICK_QUESTIONS_PATH,
+} from './modules/quick-questions/quick-questions.routes.js';
+import { createQuickQuestionsService } from './modules/quick-questions/quick-questions.service.js';
 import { createReviewsRepository } from './modules/reviews/reviews.repository.js';
 import { createReviewsRouter, REVIEWS_PATH } from './modules/reviews/reviews.routes.js';
 import { createReviewsService } from './modules/reviews/reviews.service.js';
@@ -101,6 +107,12 @@ const app = createApp({
       router: createReviewsRouter(createReviewsService(targetsRepository, reviewsRepository)),
     },
     { path: QA_PATH, router: createQaRouter(qaService) },
+    {
+      path: QUICK_QUESTIONS_PATH,
+      router: createQuickQuestionsRouter(
+        createQuickQuestionsService(createQuickQuestionsRepository(prisma)),
+      ),
+    },
   ],
 });
 

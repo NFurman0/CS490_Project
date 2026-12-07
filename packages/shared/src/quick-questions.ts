@@ -12,8 +12,11 @@ export const SUGGESTED_QUICK_QUESTIONS = [
 export const quickQuestionTextSchema = z
   .string()
   .trim()
-  .min(1 /* your blank-question message */)
-  .max(QA_QUESTION_MAX_LENGTH /* your too-long message */);
+  .min(1, 'Quick questions cannot be blank.')
+  .max(
+    QA_QUESTION_MAX_LENGTH,
+    `Quick questions can be at most ${QA_QUESTION_MAX_LENGTH} characters.`,
+  );
 
 export const saveQuickQuestionsRequestSchema = z
   .object({

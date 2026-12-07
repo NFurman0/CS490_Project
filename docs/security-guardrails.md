@@ -76,6 +76,7 @@ Every entity except the health check is user-scoped (S1-BR-007).
 | `Review` | Transitively, through `target_id` (and `ingestion_run_id`) | Accessible only through an owned target |
 | `QaExchange` | Transitively, through `target_id` → `analysis_targets` | Accessible only through an owned target |
 | `QaExchangeReview` | Through its Q&A exchange and referenced review, both on the same target | A database composite foreign key prevents cross-target evidence references |
+| `QuickQuestion` | Directly: `owner_id` → `users.id`, `NOT NULL`, `ON DELETE CASCADE` | Read and replaced only for `req.user.id`; `/api/quick-questions` takes no user ID, and the strict request schema rejects an `ownerId` |
 
 Rules for transitive ownership:
 
