@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const clearQaHistoryRequestSchema = z.object({}).strict();
+
 /** Longest question accepted by POST /api/analysis-targets/:targetId/qa. */
 export const QA_QUESTION_MAX_LENGTH = 1000;
 

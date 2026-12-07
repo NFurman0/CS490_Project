@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { askQuestion, getQaHistory } from './api';
+import { askQuestion, clearQaHistory, getQaHistory } from './api';
+
+it('clears the encoded target history through the authenticated API client', async () => {
+  const post = vi.fn().mockResolvedValue(null);
+  await clearQaHistory({ post }, 'target/1');
+  expect(post).toHaveBeenCalledWith('/api/analysis-targets/target%2F1/qa/clear', {});
+});
 
 describe('askQuestion', () => {
   it('posts the question to the active target Q&A endpoint', async () => {

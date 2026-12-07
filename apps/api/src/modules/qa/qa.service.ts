@@ -183,6 +183,11 @@ export function createQaService({
       const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
       return history.findByTarget(target.id);
     },
+
+    async clearHistory(ownerId: string, targetId: string): Promise<void> {
+      const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
+      await history.clearByTarget(ownerId, target.id);
+    },
   };
 }
 
