@@ -118,6 +118,7 @@ function createInMemoryPersistence() {
   let askOrder = 0;
   const nextDate = () => new Date(Date.UTC(2026, 10, 18, 12, 0, ++clock));
   const history: QaHistoryRepository = {
+    clearByTarget: vi.fn(async () => {}),
     async reserveAskOrder() {
       askOrder += 1;
       return askOrder;
