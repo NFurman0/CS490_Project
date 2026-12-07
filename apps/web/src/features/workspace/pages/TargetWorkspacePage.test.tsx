@@ -131,6 +131,93 @@ describe('TargetWorkspacePage', () => {
     );
   });
 
+  // S3-010 keeps accumulated data separate from the latest attempt in the same
+  // ingestion panel, where users decide whether another fetch is necessary.
+  it('shows the accumulated dataset beside a zero-insert successful attempt', async () => {
+    api.get
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce({ ...succeededRun, reviewCount: 0, editedCount: 0 });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    expect(ingestion).toHaveTextContent(
+      'Current accumulated dataset: 12 saved reviews, 4.3 average rating.',
+    );
+    expect(ingestion).toHaveTextContent('0 reviews saved in this run.');
+  });
+
+  it('updates the ingestion panel from per-run inserts to the refreshed accumulated total', async () => {
+    reviewSummary.get
+      .mockResolvedValueOnce({ ...emptySummary, reviewCount: 2, averageRating: 4 })
+      .mockResolvedValueOnce({ ...emptySummary, reviewCount: 3, averageRating: 4.5 });
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({ ...succeededRun, id: 'run-2', reviewCount: 1 });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    expect(ingestion).toHaveTextContent('Current accumulated dataset: 2 saved reviews');
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+
+    await waitFor(() =>
+      expect(ingestion).toHaveTextContent(
+        'Current accumulated dataset: 3 saved reviews, 4.5 average rating.',
+      ),
+    );
+    expect(ingestion).toHaveTextContent('1 reviews saved in this run.');
+  });
+
+  it('keeps the confirmed accumulated dataset visible while a refresh is pending', async () => {
+    let complete!: (run: typeof succeededRun) => void;
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockImplementationOnce(() => new Promise((resolve) => (complete = resolve)));
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(ingestion).toHaveTextContent(
+      'Current accumulated dataset: 12 saved reviews, 4.3 average rating.',
+    );
+    expect(ingestion).toHaveTextContent('Latest ingestion attempt: In progress');
+    expect(ingestion).not.toHaveTextContent('12 reviews saved in this run.');
+    complete({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+    await screen.findByText('0 reviews saved in this run.');
+  });
+
+  it('shows a failed latest attempt separately from the still-current saved dataset', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce({
+      ...succeededRun,
+      status: 'failed',
+      reviewCount: 0,
+      errorCode: 'PROVIDER_ERROR',
+    });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    expect(ingestion).toHaveTextContent(
+      'Current accumulated dataset: 12 saved reviews, 4.3 average rating.',
+    );
+    expect(ingestion).toHaveTextContent('Latest ingestion attempt: Failed');
+    expect(ingestion).toHaveTextContent('The review service could not provide results.');
+  });
+
+  it('labels an accumulated total as last confirmed when its refresh fails', async () => {
+    reviewSummary.get
+      .mockResolvedValueOnce({ ...emptySummary, reviewCount: 3, averageRating: 4 })
+      .mockRejectedValueOnce(new ApiError(503, 'Unavailable'));
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+    await waitFor(() =>
+      expect(ingestion).toHaveTextContent(
+        'Last confirmed current dataset: 3 saved reviews, 4.0 average rating.',
+      ),
+    );
+    expect(ingestion).not.toHaveTextContent('Current accumulated dataset: 0');
+  });
+
   it('renames the loaded workspace while preserving its summary and current question', async () => {
     api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
     api.patch.mockResolvedValue({ ...target, name: 'Lunch spots' });
