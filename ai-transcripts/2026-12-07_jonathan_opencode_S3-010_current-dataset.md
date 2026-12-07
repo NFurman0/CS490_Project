@@ -114,6 +114,16 @@ Repository-wide `format:check` failed on 174 pre-existing untouched files, consi
 
 The retry succeeded after stopping the full API subprocess tree: all 728 tests passed with zero skipped, including all PostgreSQL suites and the new five-case acceptance suite. Build passed with only the existing Vite chunk-size warning, the test database is stopped, and the API has been restarted successfully with `/api/health` returning HTTP 200.
 
+### Jonathan
+
+Can you take this into account and provide the suggested fix for it
+
+The attached review identified that the Q&A context assertion could flake because reviews are ordered by `createdAt`, then UUID. Rows saved in the same transaction can share a timestamp, making their relative order random. The reviewer suggested checking the length and using `expect.arrayContaining(...)`, or assigning fixed `createdAt` values.
+
+### OpenCode
+
+The review is correct: `findByTarget` only guarantees `createdAt` then UUID ordering, so two rows inserted in one transaction can swap. I’ll make the Q&A assertion order-independent while still proving exactly three expected reviews reached the model, then run the focused PostgreSQL test.
+
 ## Tool-Supported Work Log
 
 1. Read the general workflow, S3-010 handoff, repository README, engineering standards, security guardrails, ingestion approach, UI/UX standards, AI-assisted-development policy, and S3-009 decisions summary.
@@ -127,6 +137,7 @@ The retry succeeded after stopping the full API subprocess tree: all 728 tests p
 9. Started the isolated test database and safely confirmed Prisma connected to database `reviewlens_test` on the test service. No credentials were displayed.
 10. Targeted database result: `current-review-dataset.test.ts` passed 5/5 tests and was not skipped.
 11. Targeted API typecheck, web typecheck, and ESLint on edited TypeScript files all passed.
+12. After review, replaced the order-dependent Q&A context equality with an exact length assertion plus `arrayContaining`. The focused PostgreSQL suite passed 5/5 again, and the test database was stopped.
 
 The final repository-wide verification and exact totals are recorded below after the implementation was complete.
 
