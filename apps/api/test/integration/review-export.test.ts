@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { apiErrorResponseSchema } from '@reviewlens/shared';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOM } from '../../src/modules/reviews/review-csv.js';
 import { createReviewsRepository } from '../../src/modules/reviews/reviews.repository.js';
 import { createReviewsRouter, REVIEWS_PATH } from '../../src/modules/reviews/reviews.routes.js';
@@ -16,6 +16,7 @@ const targets = createTargetsRepository(testPrisma);
 const reviews = createReviewsRepository(testPrisma);
 const sourceUrl = 'https://maps.google.com/?cid=123456';
 const exportUrl = (targetId: string) => `/api/analysis-targets/${targetId}/reviews/export`;
+const EXPORTED_AT = '2026-12-06T15:30:00.000Z';
 const HEADER = 'rating,review_text,published_at,reviewer_name,source_review_id,review_url';
 
 function appFor(clerkUserId: string | null) {
@@ -57,6 +58,9 @@ function csvLines(text: string): string[] {
 
 describe.skipIf(!hasTestDatabase)('review CSV export (PostgreSQL)', () => {
   beforeEach(resetDatabase);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   afterAll(async () => {
     await testPrisma.$disconnect();
   });
@@ -64,12 +68,15 @@ describe.skipIf(!hasTestDatabase)('review CSV export (PostgreSQL)', () => {
   it("downloads the owner's whole dataset, newest first, as a named CSV attachment", async () => {
     const target = await createTarget('clerk_a', 'Blue Bottle Mint Plaza');
     await seedReviews(target.id, 3, 'a');
+    // Only Date is faked: Prisma and supertest still need real timers.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(EXPORTED_AT));
 
     const response = await request(appFor('clerk_a')).get(exportUrl(target.id)).expect(200);
 
     expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
     expect(response.headers['content-disposition']).toBe(
-      'attachment; filename=blue-bottle-mint-plaza-reviews.csv',
+      'attachment; filename=blue-bottle-mint-plaza-reviews-2026-12-06.csv',
     );
     expect(response.headers['cache-control']).toBe('no-store');
     expect(csvLines(response.text)).toEqual([

@@ -40,7 +40,8 @@ export function ExportReviewsButton({ targetId }: ExportReviewsButtonProps) {
     setError(null);
     try {
       const { blob, fileName } = await exportReviewsCsv(client, targetId);
-      saveFile(blob, fileName ?? 'reviews.csv');
+      // The server names the file (S3-BR-029); this is only a safety net.
+      saveFile(blob, fileName ?? 'reviewlens-reviews.csv');
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : FALLBACK_MESSAGE);
     } finally {

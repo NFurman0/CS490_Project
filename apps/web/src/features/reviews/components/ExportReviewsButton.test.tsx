@@ -20,24 +20,27 @@ describe('ExportReviewsButton', () => {
   });
 
   it("exports the active target's reviews and saves them under the server's name", async () => {
-    reviewsApi.exportReviewsCsv.mockResolvedValue({ blob: csv, fileName: 'cafe-a-reviews.csv' });
+    reviewsApi.exportReviewsCsv.mockResolvedValue({
+      blob: csv,
+      fileName: 'cafe-a-reviews-2026-12-06.csv',
+    });
     render(<ExportReviewsButton targetId="target-1" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Export all reviews (CSV)' }));
 
     expect(await screen.findByRole('button', { name: 'Export all reviews (CSV)' })).toBeEnabled();
     expect(reviewsApi.exportReviewsCsv).toHaveBeenCalledWith(api, 'target-1');
-    expect(files.saveFile).toHaveBeenCalledWith(csv, 'cafe-a-reviews.csv');
+    expect(files.saveFile).toHaveBeenCalledWith(csv, 'cafe-a-reviews-2026-12-06.csv');
   });
 
-  it('falls back to a generic name when the server sends none', async () => {
+  it('falls back to a ReviewLens name when the server sends none', async () => {
     reviewsApi.exportReviewsCsv.mockResolvedValue({ blob: csv, fileName: null });
     render(<ExportReviewsButton targetId="target-1" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Export all reviews (CSV)' }));
 
     await screen.findByRole('button', { name: 'Export all reviews (CSV)' });
-    expect(files.saveFile).toHaveBeenCalledWith(csv, 'reviews.csv');
+    expect(files.saveFile).toHaveBeenCalledWith(csv, 'reviewlens-reviews.csv');
   });
 
   it('disables itself while the file is prepared', async () => {
