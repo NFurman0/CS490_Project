@@ -107,7 +107,8 @@ function describeRun(run: ExportedRun | null): string {
 }
 
 /** `★★★★☆ 4/5`; the stars round, the number keeps a fractional rating exact. */
-function formatRating(rating: number): string {
+function formatRating(rating: number | null): string {
+  if (rating === null) return 'Rating unavailable';
   const filled = Math.min(5, Math.max(0, Math.round(rating)));
   return `${'★'.repeat(filled)}${'☆'.repeat(5 - filled)} ${rating}/5`;
 }

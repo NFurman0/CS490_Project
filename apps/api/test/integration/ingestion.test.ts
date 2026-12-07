@@ -133,7 +133,9 @@ describe.skipIf(!hasTestDatabase)('analysis target ingestion run routes', () => 
     const copyPath = `/api/analysis-targets/${copyId}`;
     await request(app).patch(copyPath).send({ name: 'Changed copy' }).expect(200);
     await request(app).post(runsUrl(copyId)).expect(201);
-    expect(await reviews.findByTarget(source.ownerId, copyId)).toHaveLength(rows.length + 2);
+    // The copied target has its own dataset; replaying the same source IDs updates
+    // its copied rows rather than appending duplicate physical records.
+    expect(await reviews.findByTarget(source.ownerId, copyId)).toHaveLength(rows.length);
     expect(await reviews.findByTarget(source.ownerId, source.id)).toEqual(original);
     await request(app).delete(copyPath).expect(204);
     expect(await targets.findById(source.ownerId, source.id)).toEqual(source);

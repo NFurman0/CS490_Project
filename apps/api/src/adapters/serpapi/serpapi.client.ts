@@ -100,6 +100,9 @@ function buildRequestUrl({ apiKey, ref, nextPageToken }: FetchPageOptions): URL 
   if ('dataId' in ref) params.set('data_id', ref.dataId);
   else params.set('place_id', ref.placeId);
   params.set('sort_by', 'newestFirst');
+  // Every explicit ingestion should see fresh reviews; SerpApi otherwise serves
+  // exact-query cached results for up to an hour. Each uncached page costs a search.
+  params.set('no_cache', 'true');
   if (nextPageToken) {
     params.set('next_page_token', nextPageToken);
     params.set('num', String(LATER_PAGE_SIZE));

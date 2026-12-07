@@ -118,6 +118,7 @@ function createInMemoryPersistence() {
   let askOrder = 0;
   const nextDate = () => new Date(Date.UTC(2026, 10, 18, 12, 0, ++clock));
   const history: QaHistoryRepository = {
+    clearByTarget: vi.fn(async () => {}),
     async reserveAskOrder() {
       askOrder += 1;
       return askOrder;
@@ -183,6 +184,7 @@ function createInMemoryPersistence() {
         status: 'RUNNING',
         errorCode: null,
         reviewCount: 0,
+        editedCount: 0,
         skippedCount: 0,
         startedAt: nextDate(),
         completedAt: null,
@@ -243,6 +245,8 @@ function createInMemoryPersistence() {
           sourceReviewId: item.sourceReviewId,
           text: item.text,
           rating: item.rating,
+          wasEdited: false,
+          lastEditedAt: null,
           reviewerName: item.reviewerName,
           publishedAt: item.publishedAt,
           reviewUrl: item.reviewUrl,

@@ -12,6 +12,8 @@ import { ReviewMeta } from './ReviewMeta';
 interface ReviewBrowserProps {
   targetId: string;
   targetName: string;
+  /** A completed ingestion refreshes the current page without resetting applied filters. */
+  refreshRevision?: number;
 }
 
 type PageResult =
@@ -36,7 +38,7 @@ function rangeLabel(
  * page at a time, newest first. The API supplies the distinct dataset, so the
  * total here matches the review summary. Everything shown is stored data.
  */
-export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
+export function ReviewBrowser({ targetId, targetName, refreshRevision = 0 }: ReviewBrowserProps) {
   const client = useApi();
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -49,7 +51,9 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
   // The last page shown stays visible (but inert) while the next one loads.
   const [shown, setShown] = useState<{ targetId: string; data: ReviewDatasetPage } | null>(null);
   const filterKey = JSON.stringify(filters);
-  const requestKey = `${targetId}:${page}:${attempt}:${filterKey}`;
+  // Revision invalidates the current request while leaving the browser mounted:
+  // applied S3-016 filters and the selected page survive a new ingestion attempt.
+  const requestKey = `${targetId}:${page}:${attempt}:${filterKey}:${refreshRevision}`;
   const filtered = hasFilters(filters);
 
   useEffect(() => {
@@ -172,6 +176,7 @@ export function ReviewBrowser({ targetId, targetName }: ReviewBrowserProps) {
                   reviewerName={review.reviewerName}
                   publishedAt={review.publishedAt}
                   reviewUrl={review.reviewUrl}
+                  wasEdited={review.wasEdited}
                 />
                 <p className="review-browser-text">{review.text}</p>
               </li>

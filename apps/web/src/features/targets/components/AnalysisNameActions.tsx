@@ -14,11 +14,12 @@ import {
 interface Props {
   target: AnalysisTargetSummary;
   onSaved: (target: AnalysisTargetSummary) => void;
+  onDelete: (targetId: string) => Promise<void>;
 }
 
-export function AnalysisNameActions({ target, onSaved }: Props) {
+export function AnalysisNameActions({ target, onSaved, onDelete }: Props) {
   const client = useApi();
-  const [action, setAction] = useState<'rename' | 'copy'>('rename');
+  const [action, setAction] = useState<'rename' | 'copy' | 'delete'>('rename');
   const [copy, setCopy] = useState<AnalysisTargetSummary | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -30,6 +31,53 @@ export function AnalysisNameActions({ target, onSaved }: Props) {
     setDraft(action === 'rename' ? target.name : '');
   }
 
+  if (action === 'delete') {
+    async function confirm(event: FormEvent) {
+      event.preventDefault();
+      if (saving) return;
+      setSaving(true);
+      setError('');
+      try {
+        await onDelete(target.id);
+      } catch (cause) {
+        setError(cause instanceof ApiError ? cause.message : FALLBACK_MESSAGE);
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    return (
+      <form onSubmit={confirm} aria-label="Confirm analysis deletion">
+        <p>
+          Permanently delete <strong>{target.name}</strong> and its saved reviews, ingestion
+          history, and Q&amp;A history? This can’t be undone.
+        </p>
+        {error && (
+          <p className="form-error-summary" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            type="button"
+            className="button"
+            autoFocus
+            disabled={saving}
+            onClick={() => {
+              setAction('rename');
+              setError('');
+            }}
+          >
+            Cancel
+          </button>
+          <button type="submit" className="button button-danger" disabled={saving}>
+            {saving ? 'Deleting…' : 'Delete permanently'}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
   if (draft === null) {
     return (
       <>
@@ -38,6 +86,16 @@ export function AnalysisNameActions({ target, onSaved }: Props) {
         </button>
         <button className="button" type="button" onClick={() => start('copy')}>
           Save as
+        </button>
+        <button
+          className="button button-danger"
+          type="button"
+          onClick={() => {
+            setCopy(null);
+            setAction('delete');
+          }}
+        >
+          Delete analysis
         </button>
         {copy && (
           <p role="status">

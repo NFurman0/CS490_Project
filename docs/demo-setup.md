@@ -32,7 +32,7 @@ if (-not (Test-Path apps/api/.env.test)) { Copy-Item apps/api/.env.test.example 
 
 Fill in the API and web files using their template comments and the README. Keep secrets out of `VITE_` variables, screenshots, terminal output, and transcripts. Placeholder keys cannot start the live app. The automated tests use fake identities and recorded provider responses; they do not require live provider keys.
 
-For the first live connection check, set `MAX_REVIEWS_PER_RUN=1` in the ignored `apps/api/.env`, restart the API, and run ingestion once. This limits the check to one provider-page request. The default cap of 50 limits raw reviews returned by the adapter before normalization; it does not guarantee 50 usable or saved reviews and is not a search budget. Partially filled pages can require more than the four searches estimated in the ingestion notes. Increase the cap only after verifying the first result and available quota. Do not run ingestion simultaneously in multiple tabs.
+For the first live connection check, set `MAX_REVIEWS_PER_RUN=1` in the ignored `apps/api/.env`, restart the API, and run ingestion once. This limits the check to one provider-page request. Every explicit ingestion uses `no_cache=true`, so each page consumes a fresh SerpApi search even when a cached result would have been free. The default cap of 50 limits raw reviews returned by the adapter before normalization; it does not guarantee 50 usable or saved reviews or a four-search budget. Underfilled nonempty pages can require up to 50 paid requests at the default cap. Increase the cap only after verifying the first result and available quota. Do not run ingestion simultaneously in multiple tabs.
 
 **Check `apps/api/.env.test` before testing.** It must point to the dedicated local `reviewlens_test` database on port `5433`, as in the template. Database tests delete rows between cases. Never use the development demo database or any database containing real data. A configured shell `DATABASE_URL` can also be used when the test file is absent, so do not rely on an inherited value.
 
@@ -114,29 +114,29 @@ For ownership evidence, first prove User A can access the same target that User 
 | Full success                                         | `201`, `succeeded`, `errorCode: null`; `reviewCount` is the number of rows inserted in this run, shown as “reviews saved in this run.”                                                                                                                                                                              |
 | Partial collection                                   | A later provider page fails but usable reviews remain: `201`, `succeeded`, a non-null `errorCode`, and the inserted count. The workspace shows “Collection stopped early” with a friendly reason.                                                                                                                   |
 | Handled source/provider failure or no usable reviews | `201`, `failed`, a reason code and zero reviews for this run. Earlier saved reviews remain.                                                                                                                                                                                                                         |
-| Persistence failure                                  | The insert/finish transaction rolls back; the service attempts to record `failed`, `PERSISTENCE_ERROR`, and zero, then returns a generic `500`. If the database is unavailable, even recording the failure may fail. The workspace refreshes latest-run state and avoids treating an older success as this attempt. |
+| Persistence failure                                  | The merge/finish transaction rolls back; the service attempts to record `failed`, `PERSISTENCE_ERROR`, and zero, then returns a generic `500`. If the database is unavailable, even recording the failure may fail. The workspace refreshes latest-run state and avoids treating an older success as this attempt. |
 
-A `succeeded` run without a warning still does not mean every review at the place was fetched: collection can stop at the configured cap. Re-ingestion appends rows; there is no deduplication constraint on `sourceReviewId`. Repeating the same import can therefore store duplicate reviews. The review GET returns all target rows, while the workspace shows only the latest run's saved count. See [paging and the review cap](ingestion-approach.md#paging-and-the-review-cap). Use deterministic tests for failure evidence rather than exhausting quota or replacing failures with sample reviews.
+A `succeeded` run without a warning still does not mean every review at the place was fetched: collection can stop at the configured cap. S3-009 refreshes merge repeated source review IDs and retain absent rows; legacy duplicates may still exist and missing-ID reviews remain ambiguous. The review GET returns all target rows. The workspace shows the latest run's newly inserted count separately from the accumulated saved-review summary. See [paging and the review cap](ingestion-approach.md#paging-and-the-review-cap). Use deterministic tests for failure evidence rather than exhausting quota or replacing failures with sample reviews.
 
 - [ ] Real Clerk sign-in, return navigation and sign-out pass.
 - [ ] User A and User B create and retain distinct targets; lists and workspaces stay isolated.
 - [ ] Owner, anonymous, missing/malformed ID and cross-user target read/delete, ingestion read/start, and review retrieval are verified. Owner success on the same target provides the positive control.
 - [ ] Workspace links, initial state, ingestion action, safe failures and latest-run state after reload are verified live.
 - [ ] Real owner ingestion returns an honestly recorded full, partial or failed outcome; the saved count and any warning agree with the run response.
-- [ ] The review GET returns saved normalized text/ratings after reload, associated with the correct target and inaccessible to another account. Review-content inspection requires the API; it is not shown in the workspace.
+- [ ] The review GET returns saved normalized text/ratings after reload, associated with the correct target and inaccessible to another account. The workspace review browser shows the same saved dataset.
 
 ## Current scope and remaining checks
 
 The current schema has six application models/tables: `User`/`users`, `AnalysisTarget`/`analysis_targets`, `IngestionRun`/`ingestion_runs`, `Review`/`reviews`, `QaExchange`/`qa_exchanges`, and `QaExchangeReview`/`qa_exchange_reviews`. A user owns targets; each target owns its runs, reviews, and Q&A exchanges. Q&A exchange review references must point to reviews on that same target. Deleting a target cascades to those children. The `20261109120000_reviews` migration adds review storage and `PERSISTENCE_ERROR`; `20261204185700_qa_history` adds Q&A history; `20261205053500_qa_ask_order` ensures questions retain submission order.
 
-Normalization filters unusable text/ratings before saving. The review repository inserts the batch and marks its running ingestion attempt succeeded in one transaction; `reviewCount` comes from the inserted-row count. Review reads check ownership in the service and scope by owner in SQL. See the [repository file guide](repository-file-guide.md) for the implementation map.
+Normalization filters unusable text/ratings before saving. The review repository merges the batch and marks its running ingestion attempt succeeded in one transaction; `reviewCount` counts newly inserted rows, `editedCount` counts reliably matched reviews whose text/rating changed in that run, and the saved summary counts the active dataset. The browser marks observed edits, and older Q&A answers warn when a linked review changed while preserving the saved answer and cited excerpt. New answers also retain each referenced review's rating at ask time; older answers cannot reconstruct that rating and display it as unavailable. Full historical review text is not saved. Review reads check ownership in the service and scope by owner in SQL. See the [repository file guide](repository-file-guide.md) for the implementation map.
 
 The earlier integration dependencies are merged. Remaining rehearsal work is verification on the chosen demo revision:
 
 - Run the quality gates with all database suites enabled and record the exact revision and results.
 - Verify two real Clerk accounts, separate target lists, owner review retrieval, cross-user denial, and persistence after reload.
 - Verify the workspace's current saved-count and outcome messages; use tests for deterministic failures and partial results.
-- Run a separate multi-page import only when the chosen cap and provider quota permit it. Repeated imports can duplicate stored reviews.
+- Run a separate multi-page import only when the chosen cap and provider quota permit it. Missing-ID ambiguity and historical duplicates remain for S3-011.
 - Verify required CI check enforcement independently of green workflow results.
 
 ## Historical local verification
@@ -175,7 +175,7 @@ This historical rehearsal did not inspect saved review content: review storage w
 
 ## Repeat or recover safely
 
-- Reuse the separate browser profiles and existing rehearsal targets when appropriate. Creating or ingesting again can add records, duplicate existing reviews, or spend more provider searches.
+- Reuse the separate browser profiles and existing rehearsal targets when appropriate. Creating or ingesting again can add new records and spend more provider searches; see S3-011 for missing-ID ambiguity and historical duplicates.
 - There is no `npm run db:reset` script in the current root package. Do not use an assumed reset command to prepare the demo. If a clean target is needed, create a new clearly named target; delete only a disposable owned rehearsal target when its removal is intended.
 - After editing environment files, restart `npm run dev`. For configuration failures, follow the named variables in the startup message without printing their values.
 - If PostgreSQL is unavailable, confirm Docker is running and the configured port is available, then retry `npm run db:up`. Preserve migration failures for investigation; do not reset the database to hide them.

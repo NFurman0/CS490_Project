@@ -71,6 +71,8 @@ export function createTargetsRepository(
                 startedAt: run.startedAt,
                 completedAt: run.completedAt,
                 reviewCount: run.reviewCount,
+                // Save As preserves the displayed per-run edit count with the run snapshot.
+                editedCount: run.editedCount,
                 skippedCount: run.skippedCount,
               },
             });

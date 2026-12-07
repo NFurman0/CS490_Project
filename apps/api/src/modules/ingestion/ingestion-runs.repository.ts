@@ -30,14 +30,22 @@ export function createIngestionRunsRepository(
   return {
     start(targetId) {
       return prisma.ingestionRun.create({
-        data: { targetId, status: 'RUNNING' },
+        // Historical runs have null editedCount; every new attempt starts at zero.
+        data: { targetId, status: 'RUNNING', editedCount: 0 },
       });
     },
 
     finish(runId, { status, errorCode, reviewCount, skippedCount }) {
       return prisma.ingestionRun.update({
         where: { id: runId },
-        data: { status, errorCode, reviewCount, skippedCount, completedAt: new Date() },
+        data: {
+          status,
+          errorCode,
+          reviewCount,
+          editedCount: 0,
+          skippedCount,
+          completedAt: new Date(),
+        },
       });
     },
 

@@ -47,6 +47,7 @@ function fakeRuns() {
         status: 'RUNNING',
         errorCode: null,
         reviewCount: 0,
+        editedCount: 0,
         skippedCount: 0,
         startedAt: new Date(),
         completedAt: null,

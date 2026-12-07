@@ -89,6 +89,7 @@ export function createQaService({
           id: saved.id,
           question,
           createdAt: saved.createdAt.toISOString(),
+          hasEditedReview: false,
         };
       };
 
@@ -182,6 +183,11 @@ export function createQaService({
     async getHistory(ownerId: string, targetId: string): Promise<QaHistoryEntry[]> {
       const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
       return history.findByTarget(ownerId, target.id);
+    },
+
+    async clearHistory(ownerId: string, targetId: string): Promise<void> {
+      const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
+      await history.clearByTarget(ownerId, target.id);
     },
   };
 }
