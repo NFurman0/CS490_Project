@@ -87,6 +87,24 @@ function statusLabel(run: IngestionRunResponse | null): string {
   return 'Failed';
 }
 
+function currentDatasetLabel(workspace: WorkspaceData): string {
+  if (!workspace.summary) {
+    return workspace.summaryError
+      ? 'Current accumulated dataset: unavailable.'
+      : 'Checking the current accumulated dataset…';
+  }
+
+  const reviewNoun = workspace.summary.reviewCount === 1 ? 'review' : 'reviews';
+  const rating =
+    workspace.summary.averageRating === null
+      ? 'no average rating yet'
+      : `${workspace.summary.averageRating.toFixed(1)} average rating`;
+  const prefix = workspace.summaryError
+    ? 'Last confirmed current dataset'
+    : 'Current accumulated dataset';
+  return `${prefix}: ${workspace.summary.reviewCount} saved ${reviewNoun}, ${rating}.`;
+}
+
 function qaAvailabilityMessage(workspace: WorkspaceData): string | null {
   if (workspace.summaryError) return 'Could not confirm saved reviews. Try again later.';
   if (!workspace.summary) return 'Checking saved reviews before questions are available…';
@@ -508,6 +526,10 @@ export function TargetWorkspacePage() {
               <p className="workspace-panel-target">
                 Reviews for <strong>{currentWorkspace.target.name}</strong>
               </p>
+              {/* A run reports only this attempt's inserts and edits. Repeat the
+                  independently read saved total here so zero new rows never looks
+                  like an empty promoted dataset. */}
+              <p>{currentDatasetLabel(currentWorkspace)}</p>
               {currentWorkspace.statusError ? (
                 <p className="form-error-summary" role="alert">
                   {currentWorkspace.statusError}
