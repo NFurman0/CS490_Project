@@ -703,7 +703,7 @@ export function TargetWorkspacePage() {
               {clearedVisitId === qaVisitId && <p role="status">Q&A history cleared.</p>}
               {currentQaEntries.length > 0 && (
                 <ol aria-label="Question history" className="qa-history" aria-live="polite">
-                  {currentQaEntries.map((entry, index) => (
+                  {[...currentQaEntries].reverse().map((entry, index) => (
                     <li key={entry.id || `${entry.createdAt}:${index}`}>
                       <p className="qa-question-history">
                         <strong>You asked:</strong> {entry.question}

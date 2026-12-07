@@ -694,14 +694,14 @@ describe('TargetWorkspacePage', () => {
     expect(screen.queryByText(/0 reviews edited in this run/)).not.toBeInTheDocument();
   });
 
-  it('warns only a historical answer with a review edited after it was asked', async () => {
+  it('shows newest Q&A first and warns only an older answer with an edited review', async () => {
     const entry = (id: string, hasEditedReview: boolean) => ({
       id,
-      question: 'What did reviewers say?',
-      createdAt: '2026-12-01T00:00:00.000Z',
+      question: `${id} question?`,
+      createdAt: id === 'old' ? '2026-12-01T00:00:00.000Z' : '2026-12-02T00:00:00.000Z',
       target: { id: target.id, name: target.name, platform: 'google_maps' },
       outcome: 'grounded_answer',
-      answer: 'Saved answer.',
+      answer: `${id} saved answer.`,
       reviewCount: 1,
       context: { reviewsUsed: 1, truncated: false },
       evidence: [],
@@ -712,13 +712,18 @@ describe('TargetWorkspacePage', () => {
     api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
     renderPage();
     const history = await screen.findByRole('list', { name: 'Question history' });
+    const items = within(history).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('new question?');
+    expect(items[0]).toHaveTextContent('new saved answer.');
+    expect(items[1]).toHaveTextContent('old question?');
+    expect(items[1]).toHaveTextContent('old saved answer.');
     const responses = within(history).getAllByRole('region', { name: 'ReviewLens response' });
     expect(
-      within(responses[0]!).getByText('This review has been edited. Answer may differ.'),
-    ).toBeInTheDocument();
-    expect(
-      within(responses[1]!).queryByText('This review has been edited. Answer may differ.'),
+      within(responses[0]!).queryByText('This review has been edited. Answer may differ.'),
     ).not.toBeInTheDocument();
+    expect(
+      within(responses[1]!).getByText('This review has been edited. Answer may differ.'),
+    ).toBeInTheDocument();
   });
 
   it('keeps the rating supplied with an older answer while the current review has new stars', async () => {
@@ -1263,7 +1268,7 @@ describe('TargetWorkspacePage', () => {
       sourceUrl: 'https://maps.google.com/?cid=456',
     };
 
-    it('restores questions in ask order and replaces history when switching targets', async () => {
+    it('restores newest questions first and replaces history when switching targets', async () => {
       const historyEntry = (
         id: string,
         analysisTarget: typeof target,
@@ -1339,16 +1344,16 @@ describe('TargetWorkspacePage', () => {
           .getAllByRole('listitem')
           .map((item) => item.textContent),
       ).toEqual([
-        expect.stringContaining(targetAHistory[0]!.question),
         expect.stringContaining(targetAHistory[1]!.question),
+        expect.stringContaining(targetAHistory[0]!.question),
       ]);
       expect(
         within(historyA)
           .getAllByRole('listitem')
           .map((item) => item.textContent),
       ).toEqual([
-        expect.stringContaining('Battery life is praised.'),
         expect.stringContaining('Some reviewers noticed a change.'),
+        expect.stringContaining('Battery life is praised.'),
       ]);
 
       fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
