@@ -130,8 +130,9 @@ describe('TargetWorkspacePage', () => {
         )
         .mockResolvedValueOnce(savedQuestion('second'));
       openWorkspace();
-      const first = await screen.findByRole('button', { name: questions[0] });
-      fireEvent.click(screen.getByRole('button', { name: questions[1] }));
+      const picker = within(await screen.findByRole('group', { name: 'Quick questions' }));
+      const first = picker.getByRole('button', { name: questions[0] });
+      fireEvent.click(picker.getByRole('button', { name: questions[1] }));
       fireEvent.click(first);
       fireEvent.click(screen.getByRole('button', { name: 'Ask 2 questions' }));
       expect(first).toBeDisabled();
