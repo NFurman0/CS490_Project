@@ -3,12 +3,17 @@ services:
     name: reviewlens-cs490-api
     runtime: node
     plan: free
+    region: oregon
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run db:migrate && npm run start --workspace apps/api
     healthCheckPath: /api/health
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: reviewlens-cs490-db
+          property: connectionString
       - key: WEB_ORIGIN
         sync: false
       - key: CLERK_SECRET_KEY
@@ -30,6 +35,20 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_BASE_URL
-        sync: false
+        fromService:
+          type: web
+          name: reviewlens-cs490-api
+          envVarKey: RENDER_EXTERNAL_URL
       - key: VITE_CLERK_PUBLISHABLE_KEY
-        sync: false
+        fromService:
+          type: web
+          name: reviewlens-cs490-api
+          envVarKey: CLERK_PUBLISHABLE_KEY
+
+databases:
+  - name: reviewlens-cs490-db
+    databaseName: reviewlens
+    plan: free
+    region: oregon
+    postgresMajorVersion: '17'
+    ipAllowList: []
