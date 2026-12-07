@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api-client';
 import { TargetWorkspacePage } from './TargetWorkspacePage';
+import { WorkspaceHomePage } from './WorkspaceHomePage';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 const reviewSummary = vi.hoisted(() => ({ get: vi.fn() }));
 const reviewDataset = vi.hoisted(() => ({ get: vi.fn() }));
 const qaHistory = vi.hoisted(() => ({ get: vi.fn() }));
@@ -50,6 +51,7 @@ function renderPage(targetId = target.id) {
   return render(
     <MemoryRouter initialEntries={[`/analysis-targets/${targetId}`]}>
       <Routes>
+        <Route path="analysis-targets" element={<WorkspaceHomePage />} />
         <Route
           path="analysis-targets/:targetId"
           element={
@@ -69,6 +71,7 @@ describe('TargetWorkspacePage', () => {
     api.get.mockReset();
     api.post.mockReset();
     api.patch.mockReset();
+    api.delete.mockReset();
     reviewSummary.get.mockReset();
     reviewDataset.get.mockReset();
     qaHistory.get.mockReset();
@@ -170,6 +173,100 @@ describe('TargetWorkspacePage', () => {
       name: 'Second study',
     });
     expect(screen.getByRole('heading', { name: target.name })).toBeInTheDocument();
+  });
+
+  it('asks before deleting and leaves the analysis intact on cancel', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete analysis' }));
+    const confirmation = screen.getByRole('form', { name: 'Confirm analysis deletion' });
+    expect(confirmation).toHaveTextContent(target.name);
+    expect(confirmation).toHaveTextContent('saved reviews, ingestion history, and Q&A history');
+    expect(api.delete).not.toHaveBeenCalled();
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Confirm analysis deletion' })).toBeNull();
+    expect(screen.getByRole('heading', { name: target.name })).toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it('shows a delete failure and returns to the refreshed list after a successful retry', async () => {
+    const other = { ...target, id: 'target-2', name: 'Other coffee shop' };
+    api.get
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([other]);
+    api.delete
+      .mockRejectedValueOnce(new ApiError(503, 'Try again later.'))
+      .mockResolvedValueOnce(undefined);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete analysis' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again later.');
+    expect(screen.getByRole('heading', { name: target.name })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(await screen.findByRole('link', { name: other.name })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Saved analyses' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: target.name })).toBeNull();
+    expect(api.delete.mock.calls).toEqual([
+      ['/api/analysis-targets/target-1'],
+      ['/api/analysis-targets/target-1'],
+    ]);
+  });
+
+  it('refreshes the saved list if the user opens it while deletion is pending', async () => {
+    let finishDeletion!: () => void;
+    api.get
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([target])
+      .mockResolvedValueOnce([]);
+    api.delete.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDeletion = resolve;
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete analysis' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('link', { name: /All analysis targets/ }));
+    expect(await screen.findByRole('link', { name: target.name })).toBeInTheDocument();
+
+    await act(async () => finishDeletion());
+    expect(await screen.findByText('You haven’t created any targets yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: target.name })).toBeNull();
+  });
+
+  it('leaves a different analysis open if deletion finishes after switching', async () => {
+    const other = { ...target, id: 'target-2', name: 'Other coffee shop' };
+    let finishDeletion!: () => void;
+    api.get
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(other)
+      .mockResolvedValueOnce(null);
+    api.delete.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDeletion = resolve;
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete analysis' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
+    expect(await screen.findByRole('heading', { name: other.name })).toBeInTheDocument();
+
+    await act(async () => finishDeletion());
+    expect(screen.getByRole('heading', { name: other.name })).toBeInTheDocument();
+    expect(api.delete).toHaveBeenCalledExactlyOnceWith('/api/analysis-targets/target-1');
   });
 
   it('shows zero and no rating for an empty saved dataset', async () => {

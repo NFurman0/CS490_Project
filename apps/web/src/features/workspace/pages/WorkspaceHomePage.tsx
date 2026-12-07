@@ -4,7 +4,11 @@ import { LoadingState } from '../../../components/ui/LoadingState';
 import { ApiError } from '../../../lib/api-client';
 import { useApi } from '../../../lib/api-context';
 import { FALLBACK_MESSAGE } from '../../../lib/errors';
-import { listAnalysisTargets, type AnalysisTargetSummary } from '../../targets/api';
+import {
+  ANALYSIS_TARGETS_CHANGED_EVENT,
+  listAnalysisTargets,
+  type AnalysisTargetSummary,
+} from '../../targets/api';
 
 export function WorkspaceHomePage() {
   const client = useApi();
@@ -12,19 +16,27 @@ export function WorkspaceHomePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    listAnalysisTargets(client).then(
-      (results) => {
-        if (!cancelled) setTargets(results);
-      },
-      (error: unknown) => {
-        if (!cancelled) {
+    let requestId = 0;
+    function loadTargets() {
+      const currentRequestId = ++requestId;
+      setErrorMessage(null);
+      listAnalysisTargets(client).then(
+        (results) => {
+          if (currentRequestId === requestId) setTargets(results);
+        },
+        (error: unknown) => {
+          if (currentRequestId !== requestId) return;
+          setTargets(null);
           setErrorMessage(error instanceof ApiError ? error.message : FALLBACK_MESSAGE);
-        }
-      },
-    );
+        },
+      );
+    }
+
+    loadTargets();
+    window.addEventListener(ANALYSIS_TARGETS_CHANGED_EVENT, loadTargets);
     return () => {
-      cancelled = true;
+      requestId += 1;
+      window.removeEventListener(ANALYSIS_TARGETS_CHANGED_EVENT, loadTargets);
     };
   }, [client]);
 

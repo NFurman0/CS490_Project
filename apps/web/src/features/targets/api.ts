@@ -50,3 +50,7 @@ export function copyAnalysisTarget(
 ): Promise<AnalysisTargetSummary> {
   return client.post(`/api/analysis-targets/${encodeURIComponent(targetId)}/copies`, { name });
 }
+
+export function deleteAnalysisTarget(client: ApiClient, targetId: string): Promise<void> {
+  return client.delete(`/api/analysis-targets/${encodeURIComponent(targetId)}`);
+}
