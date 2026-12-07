@@ -44,12 +44,28 @@ enum QaOutcome {
 }
 
 model User {
-  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  clerkUserId String           @unique @map("clerk_user_id")
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  targets     AnalysisTarget[]
+  id                    String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clerkUserId           String           @unique @map("clerk_user_id")
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Null until the user first saves quick questions, even an empty list (S3-021).
+  quickQuestionsSetUpAt DateTime?        @map("quick_questions_set_up_at") @db.Timestamptz(3)
+  targets               AnalysisTarget[]
+  quickQuestions        QuickQuestion[]
 
   @@map("users")
+}
+
+/// One of a user's saved quick questions. Owned directly by the user;
+/// `position` is its 0-based place in the list.
+model QuickQuestion {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId  String @map("owner_id") @db.Uuid
+  text     String @db.Text
+  position Int
+  owner    User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, position])
+  @@map("quick_questions")
 }
 
 model AnalysisTarget {
