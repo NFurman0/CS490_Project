@@ -183,11 +183,13 @@ describe.skipIf(!hasTestDatabase)('promoted current review dataset (PostgreSQL)'
       .expect(200);
     expect(answer.body.data.reviewCount).toBe(3);
     expect(current.model.lastRequest().availableReviewCount).toBe(3);
-    expect(current.model.lastRequest().reviews.map((row) => row.text)).toEqual([
-      'Still current',
-      'Current wording',
-      'Brand new',
-    ]);
+    // Rows created in one transaction can share a timestamp, leaving UUIDs to
+    // break the tie. Verify the complete context without requiring random order.
+    const contextTexts = current.model.lastRequest().reviews.map((row) => row.text);
+    expect(contextTexts).toHaveLength(3);
+    expect(contextTexts).toEqual(
+      expect.arrayContaining(['Still current', 'Current wording', 'Brand new']),
+    );
     const exported = await request(current.app)
       .get(`${reviewsUrl(target.id)}/export`)
       .expect(200);
