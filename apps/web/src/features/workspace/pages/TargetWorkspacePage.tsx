@@ -11,6 +11,7 @@ import { RelevantReviews } from '../../qa/components/RelevantReviews';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { ReviewBrowser } from '../../reviews/components/ReviewBrowser';
+import { EditedReviewBadge } from '../../reviews/components/EditedReviewBadge';
 import { getAnalysisTarget, type AnalysisTargetSummary } from '../../targets/api';
 import { ActiveTargetHeader } from '../../targets/components/ActiveTargetHeader';
 import { AnalysisNameActions } from '../../targets/components/AnalysisNameActions';
@@ -42,6 +43,18 @@ interface QaPageError {
 
 const QA_TARGET_MISMATCH_MESSAGE =
   'ReviewLens couldn’t confirm this answer is for this target. Please try again.';
+const QA_HISTORY_REFRESH_MESSAGE =
+  'Could not refresh saved questions. Reload this page to see the latest edit warnings.';
+
+function mergeRefreshedHistory(
+  saved: QaHistoryEntry[],
+  visible: readonly QaHistoryEntry[],
+): QaHistoryEntry[] {
+  // A question asked while this GET was in flight may not be in its response.
+  // Prefer the server's updated warnings for known entries, then keep newer local answers.
+  const savedIds = new Set(saved.map((entry) => entry.id));
+  return [...saved, ...visible.filter((entry) => !savedIds.has(entry.id))];
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : FALLBACK_MESSAGE;
@@ -102,6 +115,7 @@ export function TargetWorkspacePage() {
   const [qaError, setQaError] = useState<QaPageError | null>(null);
   const navigationEpoch = useRef(0);
   const summaryEpoch = useRef(0);
+  const qaHistoryEpoch = useRef(0);
   const qaVisitId = `${locationKey}:${targetId ?? ''}`;
 
   // React may reuse this page for another target while its earlier requests are in flight.
@@ -140,14 +154,19 @@ export function TargetWorkspacePage() {
     async function loadWorkspace() {
       try {
         const target = await getAnalysisTarget(client, requestedId);
+        // A previous visit may finish loading after the new target started its
+        // history request; it must not invalidate that new request's epoch.
+        if (!active) return;
+        const requestedHistoryEpoch = ++qaHistoryEpoch.current;
         setQaHistoryLoadingVisitId(requestedVisitId);
         setQaError((current) => (current?.visitId === requestedVisitId ? null : current));
         void getQaHistory(client, requestedId)
           .then((entries) => {
-            if (active) setQaHistory({ visitId: requestedVisitId, entries });
+            if (active && requestedHistoryEpoch === qaHistoryEpoch.current)
+              setQaHistory({ visitId: requestedVisitId, entries });
           })
           .catch((error: unknown) => {
-            if (active) {
+            if (active && requestedHistoryEpoch === qaHistoryEpoch.current) {
               setQaHistory({ visitId: requestedVisitId, entries: [] });
               setQaError({ visitId: requestedVisitId, message: errorMessage(error) });
             }
@@ -218,6 +237,7 @@ export function TargetWorkspacePage() {
     // from the older run rather than treating every successful GET as new work.
     const previousRunId = currentWorkspace?.run?.id;
     const epoch = navigationEpoch.current;
+    const requestedVisitId = qaVisitId;
     const isCurrent = () => navigationEpoch.current === epoch;
     // Ignore a slower initial summary read once a new ingestion has started.
     summaryEpoch.current += 1;
@@ -276,6 +296,32 @@ export function TargetWorkspacePage() {
       }
     } finally {
       if (isCurrent()) {
+        // The saved review merge has settled. Re-read owned Q&A history now so
+        // older answers get their edit warnings without waiting for a new question.
+        // Keep visible answers while it loads; a second refresh invalidates this GET.
+        const requestedHistoryEpoch = ++qaHistoryEpoch.current;
+        void getQaHistory(client, requestedId).then(
+          (entries) => {
+            if (!isCurrent() || requestedHistoryEpoch !== qaHistoryEpoch.current) return;
+            setQaHistory((current) => ({
+              visitId: requestedVisitId,
+              entries: mergeRefreshedHistory(
+                entries,
+                current?.visitId === requestedVisitId ? current.entries : [],
+              ),
+            }));
+            setQaError((current) =>
+              current?.visitId === requestedVisitId &&
+              current.message === QA_HISTORY_REFRESH_MESSAGE
+                ? null
+                : current,
+            );
+          },
+          () => {
+            if (isCurrent() && requestedHistoryEpoch === qaHistoryEpoch.current)
+              setQaError({ visitId: requestedVisitId, message: QA_HISTORY_REFRESH_MESSAGE });
+          },
+        );
         try {
           const summary = await getReviewSummary(client, requestedId);
           if (isCurrent()) {
@@ -433,7 +479,16 @@ export function TargetWorkspacePage() {
                   </p>
                   {/* The count is inserted rows for this run, not raw source records or a lifetime total. */}
                   {!isStarting && currentWorkspace.run?.status === 'succeeded' && (
-                    <p>{`${currentWorkspace.run.reviewCount} reviews saved in this run.`}</p>
+                    <>
+                      <p>{`${currentWorkspace.run.reviewCount} reviews saved in this run.`}</p>
+                      {currentWorkspace.run.editedCount == null ? (
+                        <p className="field-hint">
+                          Edited review count was not recorded for this earlier run.
+                        </p>
+                      ) : (
+                        <p>{`${currentWorkspace.run.editedCount} reviews edited in this run.`}</p>
+                      )}
+                    </>
                   )}
                   {!isStarting && currentWorkspace.run && currentWorkspace.run.skippedCount > 0 && (
                     <p>
@@ -541,7 +596,10 @@ export function TargetWorkspacePage() {
                         <strong>You asked:</strong> {entry.question}
                       </p>
                       <section aria-label="ReviewLens response" className="qa-response">
-                        <h3>{qaOutcomeLabel(entry.outcome, entry.target.name)}</h3>
+                        <div className="qa-response-heading">
+                          <h3>{qaOutcomeLabel(entry.outcome, entry.target.name)}</h3>
+                          {entry.hasEditedReview && <EditedReviewBadge answerMayDiffer />}
+                        </div>
                         <p className="qa-answer">{entry.answer}</p>
                         {entry.context.truncated && (
                           <p className="field-hint">

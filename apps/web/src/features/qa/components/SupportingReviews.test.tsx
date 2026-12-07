@@ -53,6 +53,14 @@ describe('SupportingReviews', () => {
     expect(item).toHaveTextContent('Anonymous reviewer');
   });
 
+  it('does not present today’s rating as an original rating for a legacy answer', () => {
+    render(<SupportingReviews evidence={[evidence({ rating: null })]} />);
+    const item = screen.getByRole('listitem');
+    expect(item).toHaveTextContent('The oat latte is excellent');
+    expect(item).toHaveTextContent('Rating at answer time unavailable');
+    expect(within(item).queryByLabelText(/Rated .* out of 5/)).not.toBeInTheDocument();
+  });
+
   it.each(['javascript:alert(1)', 'http://maps.google.com/review/r1', 'not a url'])(
     'does not link an unsafe or non-https review URL (%s)',
     (reviewUrl) => {

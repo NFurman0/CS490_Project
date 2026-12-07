@@ -50,6 +50,7 @@ export function createReviewsRepository(prisma: PrismaClient): ReviewsRepository
         // remain untouched except for the newest row (cleanup belongs to S3-011).
         const batch = new Map(reviews.map((review) => [reviewIdentity(review), review]));
         let insertedCount = 0;
+        let editedCount = 0;
         for (const review of batch.values()) {
           const data = {
             sourceReviewId: review.sourceReviewId,
@@ -62,10 +63,19 @@ export function createReviewsRepository(prisma: PrismaClient): ReviewsRepository
           };
           const prior = byIdentity.get(reviewIdentity(review));
           if (prior) {
+            // A stable ID/link survives wording edits. Compare before updating so
+            // metadata-only refreshes and repeated batches do not count as edits.
+            const contentChanged = prior.text !== review.text || prior.rating !== review.rating;
             await tx.review.update({
               where: { id: prior.id, targetId, target: { ownerId } },
-              data,
+              data: {
+                ...data,
+                wasEdited: prior.wasEdited || contentChanged,
+                // Retain the last observed edit across unchanged refreshes.
+                ...(contentChanged ? { lastEditedAt: new Date() } : {}),
+              },
             });
+            if (contentChanged) editedCount += 1;
           } else {
             await tx.review.create({ data: { ...data, targetId } });
             insertedCount += 1;
@@ -81,6 +91,7 @@ export function createReviewsRepository(prisma: PrismaClient): ReviewsRepository
             status: 'SUCCEEDED',
             errorCode: stoppedEarly,
             reviewCount: insertedCount,
+            editedCount,
             skippedCount,
             completedAt: new Date(),
           },

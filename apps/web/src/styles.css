@@ -312,6 +312,52 @@ body {
   font-size: 1em;
 }
 
+.qa-response-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: var(--space-1);
+}
+
+.qa-response-heading h3 {
+  margin: 0;
+}
+
+/* Reuse the same restrained, readable warning beside current and historical reviews. */
+.review-edited-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  margin-inline-start: 0.4em;
+  padding: 0.1em 0.5em;
+  border: 1px solid rgba(176, 94, 14, 0.35);
+  border-radius: 0.45em;
+  background: rgba(245, 158, 11, 0.18);
+  color: #70400d;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+
+.review-edited-badge svg {
+  flex: none;
+}
+
+/* The shared paragraph width would wrap the badge under the source link. */
+.review-browser-item .review-meta-edited {
+  display: flex;
+  align-items: center;
+  column-gap: 0.75em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+.review-browser-item .review-meta-edited .review-edited-badge {
+  margin-inline-start: auto;
+  flex: none;
+}
+
 .qa-answer {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

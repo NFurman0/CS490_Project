@@ -36,9 +36,10 @@ Country domains such as `google.co.uk` work. Any other URL, such as a Maps searc
 
 ## Paging and the review cap
 
-1. Page 1 is requested with `engine=google_maps_reviews`, `data_id` or `place_id`, `hl=en`, and `sort_by=newestFirst`. SerpApi returns up to 8 reviews.
+1. Page 1 is requested with `engine=google_maps_reviews`, `data_id` or `place_id`, `hl=en`, and `sort_by=newestFirst`. SerpApi's default page size is 10.
 2. While SerpApi returns a `next_page_token` and we have fewer than `MAX_REVIEWS_PER_RUN` reviews, the next page is requested with that token and `num=20`.
-3. The result is trimmed to `MAX_REVIEWS_PER_RUN`. With the default of 50, a run costs at most 4 searches.
+3. Every page also sets `no_cache=true`: an explicit first ingestion or refresh should not reuse a potentially hour-old SerpApi response. This forces a fresh provider search per page, consuming quota even when a cached result would have been free.
+4. The result is trimmed to `MAX_REVIEWS_PER_RUN` (default 50 raw reviews). This is **not a four-search budget**: underfilled nonempty pages with a next token can require up to one paid request per raw review (50 searches at the default cap). An empty page stops paging.
 
 Paging also stops if a page comes back empty, so a bad token can never loop and spend searches.
 
@@ -98,13 +99,15 @@ because the request itself was valid; unexpected errors return a generic HTTP `5
 A run is finalized when the database is available; if the database cannot record even the
 failure outcome, the request still returns a generic 500 and the unfinished run requires recovery.
 
-Runs are **synchronous**: the request waits for SerpApi, bounded by `MAX_REVIEWS_PER_RUN` (default 50, at most 4 searches) and the 15-second timeout per page (Engineering Standards §13).
+Runs are **synchronous**: the request waits for SerpApi, with at most `MAX_REVIEWS_PER_RUN` raw reviews returned (default 50) and a 15-second timeout per page (Engineering Standards §13). Underfilled pages can require more than four searches; each uncached page consumes quota.
 
 **Sprint 1 baseline and S3-009 refresh:**
 
 - Normalized reviews are saved under their owned target in a short transaction with the run's success update (S1-022). The network call runs before the transaction.
 - S3-009: Re-ingestion merges each fetched batch under the existing target. Stable source IDs update the newest matching row, new identities insert, and previously saved reviews absent from a partial or capped batch remain. The owned target row is locked during the short save transaction to serialize concurrent saves; fetching remains outside the lock. Existing historical duplicate rows are left for S3-011.
 - `reviewCount` still means **newly inserted rows in this attempt**; updates do not increase it. The saved-review summary reports the accumulated active dataset independently of the latest run.
+- `editedCount` counts distinct, reliably matched reviews whose normalized text or rating changed in this successful attempt; unchanged optionals or repeated source IDs do not increase it. The saved row retains an edit marker and last observed edit time. Older runs have an unavailable edit count, not an invented zero; an absent or unidentifiable review cannot be called an edit.
+- Q&A history retains its original answer and cited excerpt. New answers also save the numeric rating of each referenced review at ask time, so a later edit cannot change the stars shown with that answer. Older answers have an unavailable original rating rather than showing today's rating as historical. Full linked review text and other optional details still come from the current row; edits after an answer flag it as potentially different. Original ratings for pre-migration answers and full historical review details cannot be reconstructed.
 - For missing source IDs, a verified individual Google Maps `/maps/reviews/data=...!1s...` link is used as identity. SerpApi documents `reviews[].link` as a link to that review, and recorded provider responses carry distinct review links. Generic place or contributor links are not identity. Otherwise reviewer name, published date, normalized text and rating form a fallback. Identical anonymous reviews with all these attributes equal cannot be distinguished and may be combined; edited text/rating without a stable link or ID may become a new row. S3-011 owns a more comprehensive durable identity strategy.
 
 ## No substitute data

@@ -29,7 +29,7 @@ export const QA_ANSWER_OUTCOMES = [
 
 /**
  * A review supporting a grounded answer. Every field comes from the
- * persisted Review row; `excerpt` is an exact substring of its text.
+ * persisted Review row when asked; `excerpt` is an exact substring of its text.
  */
 export const qaEvidenceSchema = z.object({
   reviewId: z.string(),
@@ -73,9 +73,15 @@ export const qaAnswerSchema = z.object({
 });
 
 export const qaHistoryEntrySchema = qaAnswerSchema.extend({
+  // The POST always has numeric ratings. In older stored exchanges, the
+  // original number was never saved, so GET history must say it is unknown.
+  evidence: z.array(qaEvidenceSchema.extend({ rating: z.number().nullable() })).max(5),
+  relevantReviews: z.array(qaRelevantReviewSchema.extend({ rating: z.number().nullable() })),
   id: z.uuid(),
   question: z.string().trim().min(1).max(QA_QUESTION_MAX_LENGTH),
   createdAt: z.iso.datetime(),
+  /** At least one referenced review has changed since this answer was saved. */
+  hasEditedReview: z.boolean().optional(),
 });
 
 export const qaAnswerResponseSchema = z.object({ data: qaHistoryEntrySchema });

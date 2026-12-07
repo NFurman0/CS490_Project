@@ -172,6 +172,7 @@ export function ReviewBrowser({ targetId, targetName, refreshRevision = 0 }: Rev
                   reviewerName={review.reviewerName}
                   publishedAt={review.publishedAt}
                   reviewUrl={review.reviewUrl}
+                  wasEdited={review.wasEdited}
                 />
                 <p className="review-browser-text">{review.text}</p>
               </li>

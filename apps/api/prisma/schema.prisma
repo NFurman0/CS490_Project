@@ -81,6 +81,8 @@ model IngestionRun {
   status       IngestionRunStatus
   errorCode    IngestionRunErrorCode? @map("error_code")
   reviewCount  Int                    @default(0) @map("review_count")
+  // Null only for attempts recorded before edit tracking was introduced.
+  editedCount  Int?                   @map("edited_count")
   skippedCount Int                    @default(0) @map("skipped_count")
   startedAt    DateTime               @default(now()) @map("started_at") @db.Timestamptz(3)
   completedAt  DateTime?              @map("completed_at") @db.Timestamptz(3)
@@ -106,6 +108,10 @@ model Review {
   reviewUrl      String?            @map("review_url") @db.Text
   // Keep optional provider details as JSON without adding provider-specific columns.
   metadata       Json               @default("{}") @db.JsonB
+  // An edit is observed when a reliably matched review changes text or rating.
+  wasEdited      Boolean            @default(false) @map("was_edited")
+  // Null for older edits detected from a citation without a known change time.
+  lastEditedAt   DateTime?          @map("last_edited_at") @db.Timestamptz(3)
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   target         AnalysisTarget     @relation(fields: [targetId], references: [id], onDelete: Cascade)
   qaExchanges    QaExchangeReview[]
@@ -146,6 +152,8 @@ model QaExchangeReview {
   excerpt          String?    @db.Text
   excerptTruncated Boolean?   @map("excerpt_truncated")
   quoteVerified    Boolean?   @map("quote_verified")
+  // Null for answers saved before we began recording the rating at ask time.
+  ratingAtAsk      Float?     @map("rating_at_ask")
   exchange         QaExchange @relation(fields: [qaExchangeId, targetId], references: [id, targetId], onDelete: Cascade)
   review           Review     @relation(fields: [reviewId, targetId], references: [id, targetId], onDelete: Cascade)
 
