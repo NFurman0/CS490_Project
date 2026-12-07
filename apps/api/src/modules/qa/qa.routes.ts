@@ -1,4 +1,4 @@
-import { askQuestionRequestSchema } from '@reviewlens/shared';
+import { askQuestionRequestSchema, clearQaHistoryRequestSchema } from '@reviewlens/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors.js';
@@ -19,8 +19,16 @@ function validTargetId(value: unknown): string {
  * GET restores and POST adds Q&A history for an AnalysisTarget. Mounted inside
  * /api authentication; the service checks ownership before reading or writing.
  */
-export function createQaRouter(service: Pick<QaService, 'ask' | 'getHistory'>) {
+export function createQaRouter(service: Pick<QaService, 'ask' | 'getHistory' | 'clearHistory'>) {
   const router = Router({ mergeParams: true });
+
+  router.post('/clear', async (req, res) => {
+    const { targetId } = req.params as { targetId?: string };
+    const id = validTargetId(targetId);
+    clearQaHistoryRequestSchema.parse(req.body);
+    await service.clearHistory(currentUser(req).id, id);
+    res.json({ data: null });
+  });
 
   router.get('/', async (req, res) => {
     const { targetId } = req.params as { targetId?: string };

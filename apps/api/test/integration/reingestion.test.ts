@@ -103,6 +103,26 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
     ).toEqual([0, 1]);
   });
 
+  it('reports an unknown edited count for a pre-feature run and zero for a new unchanged run', async () => {
+    const target = await targetFor();
+    await testPrisma.ingestionRun.create({
+      data: {
+        targetId: target.id,
+        status: 'SUCCEEDED',
+        reviewCount: 1,
+        startedAt: new Date('2026-01-01T00:00:00Z'),
+        completedAt: new Date('2026-01-01T00:01:00Z'),
+      },
+    });
+    const app = appFor('clerk_a', source(batch([raw('new')])));
+    const historical = await request(app)
+      .get(`${post(target.id)}/latest`)
+      .expect(200);
+    expect(historical.body.data.editedCount).toBeNull();
+    const fresh = await request(app).post(post(target.id)).expect(201);
+    expect(fresh.body.data).toMatchObject({ reviewCount: 1, editedCount: 0 });
+  });
+
   it('reports the latest attempt without replacing earlier persisted history', async () => {
     const target = await targetFor();
     const first = await ingest(target.id, batch([raw('same')]));
@@ -216,7 +236,10 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
       publishedAt: '2026-12-01',
       metadata: { likes: 10 },
     };
-    expect((await ingest(target.id, batch([updated]))).body.data.reviewCount).toBe(0);
+    expect((await ingest(target.id, batch([updated]))).body.data).toMatchObject({
+      reviewCount: 0,
+      editedCount: 1,
+    });
     expect(await rows(target.id)).toMatchObject([
       {
         id: original!.id,
@@ -225,8 +248,93 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
         reviewerName: 'Rae',
         publishedAt: '2026-12-01',
         metadata: { likes: 10 },
+        wasEdited: true,
+        lastEditedAt: expect.any(Date),
       },
     ]);
+  });
+
+  it('counts each edited identity once while keeping new inserts and metadata-only updates separate', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw('a', 'First'), raw('b', 'Second'), raw('c', 'Third')]));
+    const original = await rows(target.id);
+    const refresh = await ingest(
+      target.id,
+      batch([
+        raw('a', 'Reworded'),
+        raw('b', 'Second', 2),
+        { ...raw('c', 'Third'), metadata: { likes: 42 } },
+        raw('d', 'New'),
+        raw('a', 'Reworded'),
+      ]),
+    );
+    expect(refresh.body.data).toMatchObject({
+      status: 'succeeded',
+      reviewCount: 1,
+      editedCount: 2,
+    });
+    const current = await rows(target.id);
+    expect(current).toHaveLength(4);
+    expect(current.find((r) => r.sourceReviewId === 'a')).toMatchObject({
+      id: original[0]!.id,
+      wasEdited: true,
+      lastEditedAt: expect.any(Date),
+    });
+    expect(current.find((r) => r.sourceReviewId === 'b')).toMatchObject({
+      id: original[1]!.id,
+      rating: 2,
+      wasEdited: true,
+    });
+    expect(current.find((r) => r.sourceReviewId === 'c')).toMatchObject({
+      id: original[2]!.id,
+      wasEdited: false,
+      lastEditedAt: null,
+      metadata: { likes: 42 },
+    });
+    expect(current.find((r) => r.sourceReviewId === 'd')).toMatchObject({
+      wasEdited: false,
+      lastEditedAt: null,
+    });
+    const dataset = await request(appFor('clerk_a', source(batch([]))))
+      .get(`/api/analysis-targets/${target.id}/reviews/dataset`)
+      .expect(200);
+    expect(dataset.body.data).toMatchObject({ unfilteredCount: 4 });
+    expect(
+      dataset.body.data.reviews.filter((r: { wasEdited: boolean }) => r.wasEdited),
+    ).toHaveLength(2);
+  });
+
+  it('keeps the edited badge but counts zero edits when the changed review is fetched again unchanged', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw('same', 'Before')]));
+    await ingest(target.id, batch([raw('same', 'After')]));
+    const [previous] = await rows(target.id);
+    const replay = await ingest(target.id, batch([raw('same', 'After')]));
+    expect(replay.body.data).toMatchObject({ reviewCount: 0, editedCount: 0 });
+    expect(await rows(target.id)).toMatchObject([
+      { id: previous!.id, wasEdited: true, lastEditedAt: previous!.lastEditedAt },
+    ]);
+  });
+
+  it('does not call a changed text-only fingerprint an edit without a stable source identity', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw(null, 'First wording')]));
+    const refresh = await ingest(target.id, batch([raw(null, 'Different wording')]));
+    expect(refresh.body.data).toMatchObject({ reviewCount: 1, editedCount: 0 });
+    expect((await rows(target.id)).map((r) => r.wasEdited)).toEqual([false, false]);
+  });
+
+  it('records a single edit on a partial refresh without removing absent reviews', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw('old', 'Before'), raw('absent', 'Retained')]));
+    const refresh = await ingest(target.id, batch([raw('old', 'After')], 'PROVIDER_TIMEOUT'));
+    expect(refresh.body.data).toMatchObject({
+      status: 'succeeded',
+      errorCode: 'PROVIDER_TIMEOUT',
+      reviewCount: 0,
+      editedCount: 1,
+    });
+    expect((await rows(target.id)).map((r) => r.text)).toEqual(['After', 'Retained']);
   });
 
   it('replaying a stable source ID repeatedly never adds a physical row', async () => {
@@ -311,8 +419,9 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
       ]),
     );
     const replay = await ingest(target.id, batch([{ ...raw(null, 'Edited'), reviewUrl: link }]));
-    expect(replay.body.data.reviewCount).toBe(0);
+    expect(replay.body.data).toMatchObject({ reviewCount: 0, editedCount: 1 });
     expect((await rows(target.id)).map((row) => row.text)).toEqual(['Edited', 'Old']);
+    expect((await rows(target.id)).map((row) => row.wasEdited)).toEqual([true, false]);
   });
 
   it('does not mistake a shared contributor URL for an individual-review identity', async () => {
@@ -400,7 +509,7 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
       await testPrisma.ingestionRun.findFirst({
         where: { targetId: target.id, errorCode: 'PERSISTENCE_ERROR' },
       }),
-    ).toMatchObject({ status: 'FAILED', reviewCount: 0 });
+    ).toMatchObject({ status: 'FAILED', reviewCount: 0, editedCount: 0 });
   });
 
   it('rejects a foreign refresh identically to a missing target without calling provider', async () => {

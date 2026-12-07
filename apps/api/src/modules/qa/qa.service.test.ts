@@ -31,6 +31,8 @@ function review(id: string, text: string, rating = 4): Review {
     sourceReviewId: 'src-' + id,
     text,
     rating,
+    wasEdited: false,
+    lastEditedAt: null,
     reviewerName: 'Sam',
     publishedAt: '2026-10-01',
     reviewUrl: 'https://maps.google.com/review/' + id,
@@ -63,6 +65,7 @@ function setup(reviewRows: Review[] = storedReviews, contextTokenBudget?: number
   const findByTarget = vi.fn(async () => reviewRows);
   let nextOrder = 0;
   const history: QaHistoryRepository = {
+    clearByTarget: vi.fn(async () => {}),
     async reserveAskOrder() {
       nextOrder += 1;
       return nextOrder;

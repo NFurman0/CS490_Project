@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient } from './api-client';
+import { ApiError, createApiClient, fileNameFrom } from './api-client';
+
+describe('fileNameFrom', () => {
+  it.each([
+    ['attachment; filename=cafe-reviews.csv', 'cafe-reviews.csv'],
+    ['attachment; filename="cafe reviews.csv"', 'cafe reviews.csv'],
+    ['attachment; filename="../../evil.csv"', 'evil.csv'],
+    ['attachment', null],
+    [null, null],
+  ])('reads %j as %j', (header, expected) => {
+    expect(fileNameFrom(header)).toBe(expected);
+  });
+});
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -80,6 +92,18 @@ describe('createApiClient', () => {
     expect(init?.body).toBe(JSON.stringify({ name: 'Lunch' }));
   });
 
+  it('deletes with the session token and accepts an empty 204 response', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    const path = '/api/analysis-targets/target-1';
+
+    await expect(clientWith(fetchImpl).delete(path)).resolves.toBeUndefined();
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('http://localhost:3000' + path);
+    expect(init?.method).toBe('DELETE');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-123');
+    expect(init?.body).toBeUndefined();
+  });
+
   it('preserves structured field errors for validation feedback', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse(400, {
@@ -122,6 +146,38 @@ describe('createApiClient', () => {
     expect(error.message).toBe(
       'Can’t reach ReviewLens right now. Check your connection and try again.',
     );
+  });
+
+  it('downloads a file with the session token and reads its suggested name', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response('rating\r\n5\r\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename=cafe-a-reviews.csv',
+          },
+        }),
+    );
+
+    const file = await clientWith(fetchImpl).download('/api/analysis-targets/t/reviews/export');
+
+    expect(file.fileName).toBe('cafe-a-reviews.csv');
+    expect(await file.blob.text()).toBe('rating\r\n5\r\n');
+    const [, init] = fetchImpl.mock.calls[0]!;
+    expect(init?.method).toBe('GET');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-123');
+  });
+
+  it('turns a failed download into the same user-safe ApiError', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Analysis target not found.' } }),
+    );
+
+    const error = await captureApiError(clientWith(fetchImpl).download('/api/x/export'));
+
+    expect(error.status).toBe(404);
+    expect(error.code).toBe('NOT_FOUND');
   });
 
   it('falls back to a generic message for a non-JSON error page', async () => {

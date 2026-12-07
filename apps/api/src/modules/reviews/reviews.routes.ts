@@ -31,6 +31,7 @@ function toResponse(review: Review): ReviewResponse {
     sourceReviewId: review.sourceReviewId,
     text: review.text,
     rating: review.rating,
+    wasEdited: review.wasEdited,
     reviewerName: review.reviewerName,
     publishedAt: review.publishedAt,
     reviewUrl: review.reviewUrl,
@@ -45,6 +46,7 @@ function toDatasetReview(review: Review): DatasetReview {
     id: review.id,
     text: review.text,
     rating: review.rating,
+    wasEdited: review.wasEdited,
     reviewerName: review.reviewerName,
     publishedAt: review.publishedAt,
     reviewUrl: review.reviewUrl,
@@ -75,6 +77,16 @@ export function createReviewsRouter(service: ReturnType<typeof createReviewsServ
     );
     const body: ReviewDatasetPage = { ...dataset, reviews: rows.map(toDatasetReview) };
     res.json({ data: body });
+  });
+
+  router.get<{ targetId: string }>('/export', async (req, res) => {
+    const targetId = targetIdFrom(req.params.targetId);
+    const { fileName, csv } = await service.exportCsv(currentUser(req).id, targetId);
+    // attachment() sets Content-Disposition and the text/csv type from the name.
+    res.attachment(fileName);
+    // Private review data: no shared or browser cache keeps a copy.
+    res.set('Cache-Control', 'no-store');
+    res.send(csv);
   });
 
   router.get('/', async (req, res) => {

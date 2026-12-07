@@ -101,6 +101,7 @@ describe.skipIf(!hasTestDatabase)('review dataset browser (PostgreSQL)', () => {
       id: stored.id,
       text: stored.text,
       rating: stored.rating,
+      wasEdited: false,
       reviewerName: stored.reviewerName,
       publishedAt: stored.publishedAt,
       reviewUrl: stored.reviewUrl,

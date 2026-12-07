@@ -1,5 +1,10 @@
 import type { ReviewDatasetFilters, ReviewDatasetPage, ReviewSummary } from '@reviewlens/shared';
-import type { ApiClient } from '../../lib/api-client';
+import type { ApiClient, DownloadedFile } from '../../lib/api-client';
+
+/** The whole active dataset as CSV; the browser's filters do not apply (S3-BR-027). */
+export function exportReviewsCsv(client: ApiClient, targetId: string): Promise<DownloadedFile> {
+  return client.download(`/api/analysis-targets/${encodeURIComponent(targetId)}/reviews/export`);
+}
 
 export function getReviewSummary(client: ApiClient, targetId: string): Promise<ReviewSummary> {
   return client.get(`/api/analysis-targets/${encodeURIComponent(targetId)}/reviews/summary`);

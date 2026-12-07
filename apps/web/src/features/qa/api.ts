@@ -12,7 +12,7 @@ export interface QaEvidence {
   excerpt: string;
   /** The excerpt is only part of a longer review. */
   excerptTruncated: boolean;
-  rating: number;
+  rating: number | null;
   reviewerName: string | null;
   publishedAt: string | null;
   reviewUrl: string | null;
@@ -25,7 +25,7 @@ export interface QaEvidence {
 export interface QaRelevantReview {
   reviewId: string;
   text: string;
-  rating: number;
+  rating: number | null;
   reviewerName: string | null;
   publishedAt: string | null;
   reviewUrl: string | null;
@@ -48,6 +48,8 @@ export interface QaHistoryEntry extends QaAnswer {
   id: string;
   question: string;
   createdAt: string;
+  /** The source review changed after this answer, or an older saved excerpt no longer matches. */
+  hasEditedReview?: boolean;
 }
 
 export function askQuestion(
@@ -63,4 +65,11 @@ export function getQaHistory(
   targetId: string,
 ): Promise<QaHistoryEntry[]> {
   return client.get(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa`);
+}
+
+export async function clearQaHistory(
+  client: Pick<ApiClient, 'post'>,
+  targetId: string,
+): Promise<void> {
+  await client.post(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa/clear`, {});
 }

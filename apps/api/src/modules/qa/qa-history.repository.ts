@@ -19,6 +19,7 @@ export interface QaHistoryRepository {
   reserveAskOrder(): Promise<number>;
   create(exchange: NewQaExchange): Promise<{ id: string; createdAt: Date }>;
   findByTarget(targetId: string): Promise<QaHistoryEntry[]>;
+  clearByTarget(ownerId: string, targetId: string): Promise<void>;
 }
 
 const outcomeToDatabase: Record<
@@ -55,7 +56,9 @@ function toHistoryEntry(exchange: QaExchangeWithHistory): QaHistoryEntry {
   const relevantReviews = exchange.relevantReviews.map((item) => ({
     reviewId: item.reviewId,
     text: item.review.text,
-    rating: item.review.rating,
+    // An older exchange has no recorded rating; today's Review rating must
+    // never be presented as the rating that accompanied its original answer.
+    rating: item.ratingAtAsk,
     reviewerName: item.review.reviewerName,
     publishedAt: item.review.publishedAt,
     reviewUrl: item.review.reviewUrl,
@@ -72,7 +75,7 @@ function toHistoryEntry(exchange: QaExchangeWithHistory): QaHistoryEntry {
         excerpt: item.excerpt,
         excerptTruncated: item.excerptTruncated,
         quoteVerified: item.quoteVerified,
-        rating: item.review.rating,
+        rating: item.ratingAtAsk,
         reviewerName: item.review.reviewerName,
         publishedAt: item.review.publishedAt,
         reviewUrl: item.review.reviewUrl,
@@ -95,6 +98,13 @@ function toHistoryEntry(exchange: QaExchangeWithHistory): QaHistoryEntry {
     context: { reviewsUsed: exchange.reviewsUsed, truncated: exchange.contextTruncated },
     evidence,
     relevantReviews,
+    // A saved excerpt detects older edits whose time was never recorded. For
+    // new edits, compare the observed edit time with this answer's ask time.
+    hasEditedReview: exchange.relevantReviews.some(
+      (item) =>
+        (item.review.lastEditedAt !== null && item.review.lastEditedAt >= exchange.createdAt) ||
+        (item.cited && item.excerpt !== null && !item.review.text.includes(item.excerpt)),
+    ),
   };
 }
 
@@ -102,6 +112,10 @@ export function createQaHistoryRepository(
   prisma: Pick<PrismaClient, '$queryRaw' | '$transaction' | 'qaExchange'>,
 ): QaHistoryRepository {
   return {
+    async clearByTarget(ownerId, targetId) {
+      // Citation links cascade from exchanges. Reviews and the target remain intact.
+      await prisma.qaExchange.deleteMany({ where: { targetId, target: { ownerId } } });
+    },
     async reserveAskOrder() {
       const [row] = await prisma.$queryRaw<{ askOrder: number }[]>`
         SELECT nextval(pg_get_serial_sequence('qa_exchanges', 'ask_order'))::int AS "askOrder"
@@ -147,6 +161,9 @@ export function createQaHistoryRepository(
                 excerpt: citation?.excerpt ?? null,
                 excerptTruncated: citation?.excerptTruncated ?? null,
                 quoteVerified: citation?.quoteVerified ?? null,
+                // The answer and quote already persist; keep their original
+                // numeric rating too, without copying full review text.
+                ratingAtAsk: item.rating,
               };
             }),
           });

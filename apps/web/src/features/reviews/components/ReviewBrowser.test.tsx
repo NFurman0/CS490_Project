@@ -5,10 +5,10 @@ import { ApiError } from '../../../lib/api-client';
 import { ReviewBrowser } from './ReviewBrowser';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
-const dataset = vi.hoisted(() => ({ get: vi.fn() }));
+const dataset = vi.hoisted(() => ({ get: vi.fn(), export: vi.fn() }));
 
 vi.mock('../../../lib/api-context', () => ({ useApi: () => api }));
-vi.mock('../api', () => ({ getReviewDataset: dataset.get }));
+vi.mock('../api', () => ({ getReviewDataset: dataset.get, exportReviewsCsv: dataset.export }));
 
 const target = { id: 'target-1', name: 'My coffee shop', platform: 'google_maps' as const };
 
@@ -80,6 +80,18 @@ describe('ReviewBrowser', () => {
     expect(screen.getByText('Showing 1–2 of 3 reviews')).toBeInTheDocument();
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
     expect(dataset.get).toHaveBeenCalledWith(api, target.id, 1, {});
+  });
+
+  it('labels a review whose source text was edited without labeling its unchanged neighbor', async () => {
+    dataset.get.mockResolvedValue(pageOf(1, [review(1, { wasEdited: true }), review(2)], 2));
+    renderBrowser();
+    const list = await screen.findByRole('list', { name: 'All saved reviews' });
+    const items = within(list).getAllByRole('listitem');
+    expect(within(items[0]!).getByText('This review has been edited')).toBeInTheDocument();
+    expect(
+      within(items[0]!).getByText('This review has been edited').querySelector('svg'),
+    ).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[1]!).queryByText('This review has been edited')).not.toBeInTheDocument();
   });
 
   it('moves between pages and puts focus at the top of the new page', async () => {

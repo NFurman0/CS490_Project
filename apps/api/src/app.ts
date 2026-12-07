@@ -30,7 +30,8 @@ export function createApp({
 
   app.disable('x-powered-by');
   app.use(requestId);
-  app.use(cors({ origin: webOrigin }));
+  // Exposed so the web app's cross-origin fetch can read an export's filename.
+  app.use(cors({ origin: webOrigin, exposedHeaders: ['Content-Disposition'] }));
   app.use(express.json({ limit: '100kb' }));
 
   // Public: the only route that does not require a session.
