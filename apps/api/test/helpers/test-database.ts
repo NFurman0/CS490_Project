@@ -62,5 +62,6 @@ export async function resetDatabase(): Promise<void> {
   await testPrisma.review.deleteMany();
   await testPrisma.ingestionRun.deleteMany();
   await testPrisma.analysisTarget.deleteMany();
+  await testPrisma.quickQuestion.deleteMany();
   await testPrisma.user.deleteMany();
 }
