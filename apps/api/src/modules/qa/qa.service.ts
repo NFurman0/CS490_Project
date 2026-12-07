@@ -89,6 +89,7 @@ export function createQaService({
           id: saved.id,
           question,
           createdAt: saved.createdAt.toISOString(),
+          hasEditedReview: false,
         };
       };
 

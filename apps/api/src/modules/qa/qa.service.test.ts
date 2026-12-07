@@ -31,6 +31,8 @@ function review(id: string, text: string, rating = 4): Review {
     sourceReviewId: 'src-' + id,
     text,
     rating,
+    wasEdited: false,
+    lastEditedAt: null,
     reviewerName: 'Sam',
     publishedAt: '2026-10-01',
     reviewUrl: 'https://maps.google.com/review/' + id,

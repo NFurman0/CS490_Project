@@ -36,6 +36,7 @@ const succeededRun = {
   status: 'succeeded' as const,
   errorCode: null,
   reviewCount: 12,
+  editedCount: 0,
   skippedCount: 0,
   startedAt: '2026-01-02T00:00:00.000Z',
   completedAt: '2026-01-02T00:01:00.000Z',
@@ -46,6 +47,20 @@ const emptySummary = {
   reviewCount: 0,
   averageRating: null,
 };
+
+const savedQuestion = (id: string, hasEditedReview = false, about = target) => ({
+  id,
+  question: 'What changed?',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  target: { id: about.id, name: about.name, platform: 'google_maps' },
+  outcome: 'grounded_answer',
+  answer: `${id} saved answer.`,
+  reviewCount: 1,
+  context: { reviewsUsed: 1, truncated: false },
+  evidence: [],
+  relevantReviews: [],
+  hasEditedReview,
+});
 
 function renderPage(targetId = target.id) {
   return render(
@@ -370,7 +385,7 @@ describe('TargetWorkspacePage', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it('does not guess review availability while the saved summary refreshes', async () => {
+  it('keeps the last saved reviews available while the saved summary refreshes', async () => {
     let finishSummary!: (value: typeof emptySummary) => void;
     reviewSummary.get
       .mockResolvedValueOnce({ ...emptySummary, reviewCount: 1 })
@@ -391,14 +406,16 @@ describe('TargetWorkspacePage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
       target: { value: 'Can I ask this?' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
     const qa = screen.getByRole('region', { name: 'Review Q&A' });
-    await waitFor(() => expect(qa).toHaveTextContent('Checking saved reviews'));
+    await waitFor(() => expect(reviewSummary.get).toHaveBeenCalledTimes(2));
     expect(qa).not.toHaveTextContent('There are no saved reviews yet');
-    expect(within(qa).getByRole('textbox', { name: 'Your question' })).toBeDisabled();
-    expect(within(qa).getByRole('button', { name: 'Ask question' })).toBeDisabled();
+    expect(within(qa).getByRole('textbox', { name: 'Your question' })).toBeEnabled();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset1',
+    );
     fireEvent.submit(within(qa).getByRole('button', { name: 'Ask question' }).closest('form')!);
-    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(2);
     finishSummary(emptySummary);
     await waitFor(() => expect(qa).toHaveTextContent('There are no saved reviews yet'));
     expect(within(qa).getByRole('button', { name: 'Ask question' })).toBeDisabled();
@@ -441,7 +458,7 @@ describe('TargetWorkspacePage', () => {
     const qa = screen.getByRole('region', { name: 'Review Q&A' });
     await waitFor(() => expect(qa).toHaveTextContent('Retry with Start ingestion'));
     expect(within(qa).getByRole('textbox', { name: 'Your question' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
     expect(api.post).toHaveBeenCalledTimes(1);
   });
 
@@ -462,10 +479,75 @@ describe('TargetWorkspacePage', () => {
     renderPage();
 
     await screen.findByText('5.0 out of 5');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
-    expect(screen.queryByText('5.0 out of 5')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(screen.getByText('5.0 out of 5')).toBeInTheDocument();
     expect(await screen.findByText('3.0 out of 5')).toBeInTheDocument();
     expect(reviewSummary.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a pending refresh without hiding saved reviews or allowing a second click', async () => {
+    let complete!: (run: typeof succeededRun) => void;
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    renderPage();
+    await screen.findByText('4.3 out of 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(screen.getByRole('button', { name: 'Fetching Latest Reviews…' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Review ingestion' })).toHaveTextContent(
+      'Latest ingestion attempt: In progress',
+    );
+    expect(screen.queryByText('12 reviews saved in this run.')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+    expect(screen.getByRole('region', { name: 'All saved reviews' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fetching Latest Reviews…' }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    complete({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+    expect(await screen.findByText('0 reviews saved in this run.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+  });
+
+  it('keeps saved reviews usable and shows an honest warning after a partial refresh', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({
+      ...succeededRun,
+      id: 'run-2',
+      reviewCount: 1,
+      errorCode: 'PROVIDER_TIMEOUT',
+    });
+    renderPage();
+    await screen.findByText('4.3 out of 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(await screen.findByText('Partially succeeded')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Collection stopped early');
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toBeEnabled();
+  });
+
+  it('shows the last confirmed saved total when the post-refresh summary read fails', async () => {
+    reviewSummary.get
+      .mockResolvedValueOnce({ ...emptySummary, reviewCount: 3, averageRating: 4 })
+      .mockRejectedValueOnce(new ApiError(503, 'Unavailable'));
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+    renderPage();
+    await screen.findByText('4.0 out of 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(await screen.findByText(/Showing the last confirmed summary/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset3',
+    );
+    expect(screen.getByRole('region', { name: 'All saved reviews' })).toBeInTheDocument();
   });
 
   it('shows the active target and its latest ingestion state', async () => {
@@ -495,10 +577,222 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('No ingestion attempt yet');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(await screen.findByText('12 reviews saved in this run.')).toBeInTheDocument();
+    expect(screen.getByText('0 reviews edited in this run.')).toBeInTheDocument();
     expect(screen.getByText('Succeeded')).toBeInTheDocument();
+  });
+
+  it('shows the new edited count separately from newly saved reviews', async () => {
+    api.get
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce({ ...succeededRun, reviewCount: 0, editedCount: 2 });
+    renderPage();
+    expect(await screen.findByText('0 reviews saved in this run.')).toBeInTheDocument();
+    expect(screen.getByText('2 reviews edited in this run.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Saved review summary' })).toHaveTextContent(
+      'Reviews in active dataset12',
+    );
+  });
+
+  it('does not invent a zero edit count for an older successful run', async () => {
+    api.get
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce({ ...succeededRun, editedCount: null });
+    renderPage();
+    expect(
+      await screen.findByText('Edited review count was not recorded for this earlier run.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/0 reviews edited in this run/)).not.toBeInTheDocument();
+  });
+
+  it('warns only a historical answer with a review edited after it was asked', async () => {
+    const entry = (id: string, hasEditedReview: boolean) => ({
+      id,
+      question: 'What did reviewers say?',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      target: { id: target.id, name: target.name, platform: 'google_maps' },
+      outcome: 'grounded_answer',
+      answer: 'Saved answer.',
+      reviewCount: 1,
+      context: { reviewsUsed: 1, truncated: false },
+      evidence: [],
+      relevantReviews: [],
+      hasEditedReview,
+    });
+    qaHistory.get.mockResolvedValue([entry('old', true), entry('new', false)]);
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    renderPage();
+    const history = await screen.findByRole('list', { name: 'Question history' });
+    const responses = within(history).getAllByRole('region', { name: 'ReviewLens response' });
+    expect(
+      within(responses[0]!).getByText('This review has been edited. Answer may differ.'),
+    ).toBeInTheDocument();
+    expect(
+      within(responses[1]!).queryByText('This review has been edited. Answer may differ.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the rating supplied with an older answer while the current review has new stars', async () => {
+    qaHistory.get.mockResolvedValue([
+      {
+        ...savedQuestion('older', true),
+        evidence: [
+          {
+            reviewId: 'source-review',
+            excerpt: 'Earlier opinion.',
+            excerptTruncated: false,
+            quoteVerified: true,
+            rating: 4,
+            reviewerName: null,
+            publishedAt: null,
+            reviewUrl: null,
+          },
+        ],
+      },
+    ]);
+    reviewDataset.get.mockResolvedValue({
+      target: { id: target.id, name: target.name, platform: 'google_maps' },
+      reviews: [
+        {
+          id: 'source-review',
+          text: 'Current opinion.',
+          rating: 5,
+          reviewerName: null,
+          publishedAt: null,
+          reviewUrl: null,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      totalCount: 1,
+      totalPages: 1,
+      unfilteredCount: 1,
+      filters: {},
+    });
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    renderPage();
+    const history = await screen.findByRole('list', { name: 'Question history' });
+    expect(within(history).getByLabelText('Rated 4 out of 5')).toBeInTheDocument();
+    expect(within(history).queryByLabelText('Rated 5 out of 5')).not.toBeInTheDocument();
+    expect(
+      within(history).getByText('This review has been edited. Answer may differ.'),
+    ).toBeInTheDocument();
+    const browser = await screen.findByRole('region', { name: 'All saved reviews' });
+    expect(within(browser).getByLabelText('Rated 5 out of 5')).toBeInTheDocument();
+  });
+
+  it('refreshes older Q&A edit warnings when ingestion finishes, without asking a new question', async () => {
+    let finishIngestion!: (run: typeof succeededRun) => void;
+    qaHistory.get
+      .mockResolvedValueOnce([savedQuestion('earlier')])
+      .mockResolvedValueOnce([savedQuestion('earlier', true)]);
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishIngestion = resolve;
+        }),
+    );
+    renderPage();
+
+    expect(await screen.findByText('earlier saved answer.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(qaHistory.get).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText('This review has been edited. Answer may differ.'),
+    ).not.toBeInTheDocument();
+
+    finishIngestion({ ...succeededRun, id: 'new-run', reviewCount: 0, editedCount: 1 });
+    expect(
+      await screen.findByText('This review has been edited. Answer may differ.'),
+    ).toBeInTheDocument();
+    expect(qaHistory.get).toHaveBeenCalledTimes(2);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('earlier saved answer.')).toBeInTheDocument();
+  });
+
+  it('keeps saved answers visible and reports a safe error if the post-ingestion history read fails', async () => {
+    qaHistory.get
+      .mockResolvedValueOnce([savedQuestion('earlier')])
+      .mockRejectedValueOnce(new ApiError(503, 'Private server details'));
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({ ...succeededRun, id: 'new-run' });
+    renderPage();
+    await screen.findByText('earlier saved answer.');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+
+    expect(
+      await screen.findByText(
+        'Could not refresh saved questions. Reload this page to see the latest edit warnings.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('earlier saved answer.')).toBeInTheDocument();
+    expect(screen.queryByText('Private server details')).not.toBeInTheDocument();
+  });
+
+  it('keeps a newly asked question if it completes during the post-ingestion history read', async () => {
+    let finishHistory!: (entries: ReturnType<typeof savedQuestion>[]) => void;
+    qaHistory.get.mockResolvedValueOnce([savedQuestion('earlier')]).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishHistory = resolve;
+        }),
+    );
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post
+      .mockResolvedValueOnce({ ...succeededRun, id: 'new-run' })
+      .mockResolvedValueOnce(savedQuestion('newer'));
+    renderPage();
+    await screen.findByText('earlier saved answer.');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    await waitFor(() => expect(qaHistory.get).toHaveBeenCalledTimes(2));
+
+    const question = screen.getByRole('textbox', { name: 'Your question' });
+    fireEvent.change(question, { target: { value: 'What changed?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask question' }));
+    expect(await screen.findByText('newer saved answer.')).toBeInTheDocument();
+    finishHistory([savedQuestion('earlier', true)]);
+    expect(
+      await screen.findByText('This review has been edited. Answer may differ.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('newer saved answer.')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Question history' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
+  });
+
+  it('ignores an old target’s post-ingestion history response after switching targets', async () => {
+    const other = { ...target, id: 'target-2', name: 'Other cafe' };
+    let finishOldHistory!: (entries: ReturnType<typeof savedQuestion>[]) => void;
+    qaHistory.get.mockImplementation((_client: unknown, id: string) => {
+      if (id === other.id) return Promise.resolve([savedQuestion('other', false, other)]);
+      if (qaHistory.get.mock.calls.filter((call) => call[1] === target.id).length > 1)
+        return new Promise((resolve) => {
+          finishOldHistory = resolve;
+        });
+      return Promise.resolve([savedQuestion('earlier')]);
+    });
+    api.get.mockImplementation((path: string) => {
+      if (path === `/api/analysis-targets/${other.id}`) return Promise.resolve(other);
+      if (path.endsWith('/ingestion-runs/latest')) return Promise.resolve(succeededRun);
+      return Promise.resolve(target);
+    });
+    api.post.mockResolvedValueOnce({ ...succeededRun, id: 'new-run' });
+    renderPage();
+    await screen.findByText('earlier saved answer.');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+    await waitFor(() => expect(qaHistory.get).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
+    expect(await screen.findByText('other saved answer.')).toBeInTheDocument();
+
+    finishOldHistory([savedQuestion('earlier', true)]);
+    await waitFor(() => expect(screen.getByText('other saved answer.')).toBeInTheDocument());
+    expect(screen.queryByText('earlier saved answer.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('This review has been edited. Answer may differ.'),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a persisted running ingestion as in progress', async () => {
@@ -565,7 +859,7 @@ describe('TargetWorkspacePage', () => {
     renderPage();
 
     expect(await screen.findByText(/No ingestion attempt yet/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(api.post).toHaveBeenCalledWith('/api/analysis-targets/target-1/ingestion-runs', {});
     expect(await screen.findByRole('alert')).toHaveTextContent(cause);
@@ -610,7 +904,7 @@ describe('TargetWorkspacePage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not load the current ingestion state. Try again.',
     );
-    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
   });
 
   it('does not claim no ingestion attempt when run status is unavailable and saved reviews are zero', async () => {
@@ -639,7 +933,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(await screen.findByText('Failed')).toBeInTheDocument();
     expect(screen.getAllByRole('alert')).toHaveLength(2);
@@ -663,7 +957,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(
       await screen.findByText('Could not confirm the latest ingestion state. Try again.'),
@@ -682,7 +976,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     expect(
       await screen.findByText(
@@ -711,7 +1005,7 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText('12 reviews saved in this run.');
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
     await screen.findByText('Checking the latest ingestion state…');
     fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
 
@@ -1303,7 +1597,11 @@ describe('TargetWorkspacePage', () => {
 
       finishFirstTarget(target);
 
-      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(4));
+      // A finished load from the old visit must not start another owned read.
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(3));
+      expect(api.get).not.toHaveBeenCalledWith(
+        '/api/analysis-targets/target-1/ingestion-runs/latest',
+      );
       expect(screen.getByRole('heading', { name: 'Second target' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: target.name })).not.toBeInTheDocument();
       expect(screen.queryByText('12 reviews saved in this run.')).not.toBeInTheDocument();
@@ -1316,12 +1614,12 @@ describe('TargetWorkspacePage', () => {
 
     renderPage();
     await screen.findByText(/No ingestion attempt yet/);
-    fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Can’t reach ReviewLens right now.');
     });
-    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
   });
 
   it('submits a trimmed question for the active target and displays its answer and context note', async () => {
@@ -1638,6 +1936,51 @@ describe('TargetWorkspacePage', () => {
       unfilteredCount: texts.length,
     });
 
+    it('retains applied rating and date filters when fetching newer reviews', async () => {
+      reviewDataset.get.mockImplementation(
+        async (
+          _client: unknown,
+          _id: string,
+          _page: number,
+          filters: { minRating?: number; startDate?: string },
+        ) => ({
+          ...datasetPage(['Filtered review.']),
+          filters,
+          unfilteredCount: 2,
+        }),
+      );
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+      api.post.mockResolvedValueOnce({ ...succeededRun, id: 'run-2', reviewCount: 0 });
+      renderPage();
+
+      await screen.findByText('Filtered review.');
+      fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+      fireEvent.change(
+        within(screen.getByRole('form', { name: 'Filter reviews' })).getByLabelText('Minimum'),
+        { target: { value: '4' } },
+      );
+      fireEvent.change(
+        within(screen.getByRole('form', { name: 'Filter reviews' })).getByLabelText('From'),
+        { target: { value: '2026-01-01' } },
+      );
+      fireEvent.click(
+        within(screen.getByRole('form', { name: 'Filter reviews' })).getByRole('button', {
+          name: 'Apply',
+        }),
+      );
+      expect(
+        await screen.findByRole('button', { name: 'Remove filter: 4+ stars' }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Fetch Latest Reviews' }));
+      await waitFor(() => expect(reviewDataset.get).toHaveBeenCalledTimes(3));
+      expect(reviewDataset.get).toHaveBeenLastCalledWith(api, target.id, 1, {
+        minRating: 4,
+        startDate: '2026-01-01',
+      });
+      expect(screen.getByRole('button', { name: 'Remove filter: 4+ stars' })).toBeInTheDocument();
+    });
+
     it("lists the active target's saved reviews below the workspace panels", async () => {
       reviewDataset.get.mockResolvedValue(datasetPage(['Lovely latte.', 'Slow service.']));
       api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
@@ -1667,8 +2010,13 @@ describe('TargetWorkspacePage', () => {
       expect(await within(browser).findByText(/No saved reviews yet/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Start ingestion' }));
 
-      const refreshed = await screen.findByRole('region', { name: 'All saved reviews' });
-      expect(await within(refreshed).findByText('Fresh review.')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole('region', { name: 'All saved reviews' })).getByText(
+            'Fresh review.',
+          ),
+        ).toBeInTheDocument(),
+      );
       expect(reviewDataset.get).toHaveBeenCalledTimes(2);
     });
 

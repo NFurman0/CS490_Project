@@ -11,6 +11,7 @@ import { RelevantReviews } from '../../qa/components/RelevantReviews';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { ReviewBrowser } from '../../reviews/components/ReviewBrowser';
+import { EditedReviewBadge } from '../../reviews/components/EditedReviewBadge';
 import {
   ANALYSIS_TARGETS_CHANGED_EVENT,
   deleteAnalysisTarget,
@@ -47,6 +48,18 @@ interface QaPageError {
 
 const QA_TARGET_MISMATCH_MESSAGE =
   'ReviewLens couldn’t confirm this answer is for this target. Please try again.';
+const QA_HISTORY_REFRESH_MESSAGE =
+  'Could not refresh saved questions. Reload this page to see the latest edit warnings.';
+
+function mergeRefreshedHistory(
+  saved: QaHistoryEntry[],
+  visible: readonly QaHistoryEntry[],
+): QaHistoryEntry[] {
+  // A question asked while this GET was in flight may not be in its response.
+  // Prefer the server's updated warnings for known entries, then keep newer local answers.
+  const savedIds = new Set(saved.map((entry) => entry.id));
+  return [...saved, ...visible.filter((entry) => !savedIds.has(entry.id))];
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : FALLBACK_MESSAGE;
@@ -97,6 +110,7 @@ export function TargetWorkspacePage() {
   const [loadError, setLoadError] = useState<PageError | null>(null);
   const [startingTargetId, setStartingTargetId] = useState<string | null>(null);
   const [startError, setStartError] = useState<PageError | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
   const [askingVisitId, setAskingVisitId] = useState<string | null>(null);
   const [qaHistory, setQaHistory] = useState<{
@@ -111,6 +125,7 @@ export function TargetWorkspacePage() {
   const [clearedVisitId, setClearedVisitId] = useState<string | null>(null);
   const navigationEpoch = useRef(0);
   const summaryEpoch = useRef(0);
+  const qaHistoryEpoch = useRef(0);
   const qaVisitId = `${locationKey}:${targetId ?? ''}`;
 
   // React may reuse this page for another target while its earlier requests are in flight.
@@ -152,14 +167,19 @@ export function TargetWorkspacePage() {
     async function loadWorkspace() {
       try {
         const target = await getAnalysisTarget(client, requestedId);
+        // A previous visit may finish loading after the new target started its
+        // history request; it must not invalidate that new request's epoch.
+        if (!active) return;
+        const requestedHistoryEpoch = ++qaHistoryEpoch.current;
         setQaHistoryLoadingVisitId(requestedVisitId);
         setQaError((current) => (current?.visitId === requestedVisitId ? null : current));
         void getQaHistory(client, requestedId)
           .then((entries) => {
-            if (active) setQaHistory({ visitId: requestedVisitId, entries });
+            if (active && requestedHistoryEpoch === qaHistoryEpoch.current)
+              setQaHistory({ visitId: requestedVisitId, entries });
           })
           .catch((error: unknown) => {
-            if (active) {
+            if (active && requestedHistoryEpoch === qaHistoryEpoch.current) {
               setQaHistory({ visitId: requestedVisitId, entries: [] });
               setQaError({ visitId: requestedVisitId, message: errorMessage(error) });
             }
@@ -230,16 +250,13 @@ export function TargetWorkspacePage() {
     // from the older run rather than treating every successful GET as new work.
     const previousRunId = currentWorkspace?.run?.id;
     const epoch = navigationEpoch.current;
+    const requestedVisitId = qaVisitId;
     const isCurrent = () => navigationEpoch.current === epoch;
     // Ignore a slower initial summary read once a new ingestion has started.
     summaryEpoch.current += 1;
     setStartingTargetId(requestedId);
     setStartError(null);
-    setWorkspace((current) =>
-      current?.targetId === requestedId
-        ? { ...current, summary: null, summaryError: null }
-        : current,
-    );
+    // The latest attempt is pending, but previously saved reviews stay usable.
     try {
       const run = await startIngestionRun(client, requestedId);
       if (isCurrent()) {
@@ -292,21 +309,49 @@ export function TargetWorkspacePage() {
       }
     } finally {
       if (isCurrent()) {
+        // The saved review merge has settled. Re-read owned Q&A history now so
+        // older answers get their edit warnings without waiting for a new question.
+        // Keep visible answers while it loads; a second refresh invalidates this GET.
+        const requestedHistoryEpoch = ++qaHistoryEpoch.current;
+        void getQaHistory(client, requestedId).then(
+          (entries) => {
+            if (!isCurrent() || requestedHistoryEpoch !== qaHistoryEpoch.current) return;
+            setQaHistory((current) => ({
+              visitId: requestedVisitId,
+              entries: mergeRefreshedHistory(
+                entries,
+                current?.visitId === requestedVisitId ? current.entries : [],
+              ),
+            }));
+            setQaError((current) =>
+              current?.visitId === requestedVisitId &&
+              current.message === QA_HISTORY_REFRESH_MESSAGE
+                ? null
+                : current,
+            );
+          },
+          () => {
+            if (isCurrent() && requestedHistoryEpoch === qaHistoryEpoch.current)
+              setQaError({ visitId: requestedVisitId, message: QA_HISTORY_REFRESH_MESSAGE });
+          },
+        );
         try {
           const summary = await getReviewSummary(client, requestedId);
-          if (isCurrent())
+          if (isCurrent()) {
             setWorkspace((current) =>
               current?.targetId === requestedId
                 ? { ...current, summary, summaryError: null }
                 : current,
             );
+            // Reload the browser after the merge without temporarily hiding it.
+            setReviewRevision((revision) => revision + 1);
+          }
         } catch {
           if (isCurrent())
             setWorkspace((current) =>
               current?.targetId === requestedId
                 ? {
                     ...current,
-                    summary: null,
                     summaryError: 'Could not refresh the saved review summary. Try again.',
                   }
                 : current,
@@ -431,11 +476,15 @@ export function TargetWorkspacePage() {
             </section>
             <section className="workspace-panel" aria-label="Saved review summary">
               <h2>Saved review summary</h2>
-              {currentWorkspace.summaryError ? (
+              {currentWorkspace.summaryError && (
                 <p className="form-error-summary" role="alert">
-                  {currentWorkspace.summaryError}
+                  {currentWorkspace.summary
+                    ? `${currentWorkspace.summaryError} Showing the last confirmed summary.`
+                    : currentWorkspace.summaryError}
                 </p>
-              ) : currentWorkspace.summary ? (
+              )}
+              {/* Keep the last confirmed dataset visible if the refresh read fails. */}
+              {currentWorkspace.summary ? (
                 <dl className="workspace-details">
                   <div>
                     <dt>Reviews in active dataset</dt>
@@ -466,13 +515,23 @@ export function TargetWorkspacePage() {
               ) : (
                 <>
                   <p>
-                    <strong>Latest ingestion attempt:</strong> {statusLabel(currentWorkspace.run)}
+                    <strong>Latest ingestion attempt:</strong>{' '}
+                    {isStarting ? 'In progress' : statusLabel(currentWorkspace.run)}
                   </p>
                   {/* The count is inserted rows for this run, not raw source records or a lifetime total. */}
-                  {currentWorkspace.run?.status === 'succeeded' && (
-                    <p>{`${currentWorkspace.run.reviewCount} reviews saved in this run.`}</p>
+                  {!isStarting && currentWorkspace.run?.status === 'succeeded' && (
+                    <>
+                      <p>{`${currentWorkspace.run.reviewCount} reviews saved in this run.`}</p>
+                      {currentWorkspace.run.editedCount == null ? (
+                        <p className="field-hint">
+                          Edited review count was not recorded for this earlier run.
+                        </p>
+                      ) : (
+                        <p>{`${currentWorkspace.run.editedCount} reviews edited in this run.`}</p>
+                      )}
+                    </>
                   )}
-                  {currentWorkspace.run && currentWorkspace.run.skippedCount > 0 && (
+                  {!isStarting && currentWorkspace.run && currentWorkspace.run.skippedCount > 0 && (
                     <p>
                       {currentWorkspace.run.skippedCount} source records skipped because they could
                       not be processed. They were not saved by this attempt and do not add to the
@@ -480,14 +539,15 @@ export function TargetWorkspacePage() {
                     </p>
                   )}
                   {/* A later-page error warns about collection, but does not undo saved reviews. */}
-                  {currentWorkspace.run?.status === 'succeeded' &&
+                  {!isStarting &&
+                    currentWorkspace.run?.status === 'succeeded' &&
                     currentWorkspace.run.errorCode && (
                       <p className="form-error-summary" role="alert">
                         Collection stopped early.{' '}
                         {ingestionMessageFor(currentWorkspace.run.errorCode)}
                       </p>
                     )}
-                  {currentWorkspace.run?.status === 'failed' && (
+                  {!isStarting && currentWorkspace.run?.status === 'failed' && (
                     <p className="form-error-summary" role="alert">
                       {ingestionMessageFor(currentWorkspace.run.errorCode)}
                     </p>
@@ -505,7 +565,11 @@ export function TargetWorkspacePage() {
                 onClick={() => void handleStartIngestion()}
                 type="button"
               >
-                {isStarting ? 'Starting ingestion…' : 'Start ingestion'}
+                {isStarting
+                  ? 'Fetching Latest Reviews…'
+                  : currentWorkspace.run || (currentWorkspace.summary?.reviewCount ?? 0) > 0
+                    ? 'Fetch Latest Reviews'
+                    : 'Start ingestion'}
               </button>
             </section>
             <section className="workspace-panel workspace-qa" aria-label="Review Q&A">
@@ -623,7 +687,10 @@ export function TargetWorkspacePage() {
                         <strong>You asked:</strong> {entry.question}
                       </p>
                       <section aria-label="ReviewLens response" className="qa-response">
-                        <h3>{qaOutcomeLabel(entry.outcome, entry.target.name)}</h3>
+                        <div className="qa-response-heading">
+                          <h3>{qaOutcomeLabel(entry.outcome, entry.target.name)}</h3>
+                          {entry.hasEditedReview && <EditedReviewBadge answerMayDiffer />}
+                        </div>
                         <p className="qa-answer">{entry.answer}</p>
                         {entry.context.truncated && (
                           <p className="field-hint">
@@ -645,14 +712,14 @@ export function TargetWorkspacePage() {
                 </ol>
               )}
             </section>
-            {/* Shown once the summary has loaded. Ingestion clears the summary, so
-                the browser remounts on page 1 and reads the refreshed dataset. */}
+            {/* Keep saved reviews and their filters visible; refresh the mounted browser after the merge. */}
             {currentWorkspace.summary && (
               <div className="workspace-panel workspace-reviews">
                 <ReviewBrowser
                   key={currentWorkspace.target.id}
                   targetId={currentWorkspace.target.id}
                   targetName={currentWorkspace.target.name}
+                  refreshRevision={reviewRevision}
                 />
               </div>
             )}

@@ -82,6 +82,18 @@ describe('ReviewBrowser', () => {
     expect(dataset.get).toHaveBeenCalledWith(api, target.id, 1, {});
   });
 
+  it('labels a review whose source text was edited without labeling its unchanged neighbor', async () => {
+    dataset.get.mockResolvedValue(pageOf(1, [review(1, { wasEdited: true }), review(2)], 2));
+    renderBrowser();
+    const list = await screen.findByRole('list', { name: 'All saved reviews' });
+    const items = within(list).getAllByRole('listitem');
+    expect(within(items[0]!).getByText('This review has been edited')).toBeInTheDocument();
+    expect(
+      within(items[0]!).getByText('This review has been edited').querySelector('svg'),
+    ).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[1]!).queryByText('This review has been edited')).not.toBeInTheDocument();
+  });
+
   it('moves between pages and puts focus at the top of the new page', async () => {
     dataset.get
       .mockResolvedValueOnce(pageOf(1, [review(1), review(2)], 3))

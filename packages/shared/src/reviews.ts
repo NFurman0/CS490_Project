@@ -9,6 +9,8 @@ export const reviewSchema = z.object({
   sourceReviewId: z.string().nullable(),
   text: z.string(),
   rating: z.number().min(1).max(5),
+  /** True after a reliably matched text/rating change was observed. */
+  wasEdited: z.boolean().optional(),
   reviewerName: z.string().nullable(),
   publishedAt: z.string().nullable(), // Preserve a date-only or offset source value verbatim.
   reviewUrl: z.string().nullable(),
@@ -102,6 +104,7 @@ export const datasetReviewSchema = z.object({
   id: z.uuid(),
   text: z.string(),
   rating: z.number().min(1).max(5),
+  wasEdited: z.boolean().optional(),
   reviewerName: z.string().nullable(),
   publishedAt: z.string().nullable(),
   reviewUrl: z.string().nullable(),

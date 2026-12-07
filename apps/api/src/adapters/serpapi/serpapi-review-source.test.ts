@@ -68,10 +68,26 @@ describe('SerpApi review source', () => {
     expect(first.searchParams.get('engine')).toBe('google_maps_reviews');
     expect(first.searchParams.get('data_id')).toBe(DATA_ID);
     expect(first.searchParams.has('num')).toBe(false);
+    expect(first.searchParams.get('no_cache')).toBe('true');
 
     const second = requestedUrl(fetchFn, 1);
     expect(second.searchParams.get('next_page_token')).toBe('FIXTURE_TOKEN_PAGE_2');
     expect(second.searchParams.get('num')).toBe('20');
+    expect(second.searchParams.get('no_cache')).toBe('true');
+  });
+
+  it('requests a fresh first page for an initial ingestion using place_id', async () => {
+    const fetchFn = twoPageSerpApi();
+    await sourceWith(fetchFn).fetchReviews({
+      sourceUrl: 'https://www.google.com/maps/place/?q=place_id:ChIJFIXTUREPLACE123456789',
+      maxReviews: 1,
+    });
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const request = requestedUrl(fetchFn, 0);
+    expect(request.searchParams.has('data_id')).toBe(false);
+    expect(request.searchParams.get('place_id')).toBe('ChIJFIXTUREPLACE123456789');
+    expect(request.searchParams.get('no_cache')).toBe('true');
   });
 
   it('stops paging once maxReviews is reached and trims to the cap', async () => {
@@ -185,6 +201,7 @@ describe('SerpApi review source', () => {
     if (!result.ok) throw new Error('expected success');
     expect(result.reviews).toHaveLength(3);
     expect(result.stoppedEarly).toBe('PROVIDER_QUOTA_EXHAUSTED');
+    expect(requestedUrl(fetchFn, 1).searchParams.get('no_cache')).toBe('true');
   });
 
   it('stops instead of looping when a page is empty but has a next token', async () => {
