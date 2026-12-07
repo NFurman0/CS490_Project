@@ -8,6 +8,7 @@ import { FALLBACK_MESSAGE, ingestionMessageFor } from '../../../lib/errors';
 import { getLatestIngestionRun, startIngestionRun } from '../../ingestion/api';
 import { askQuestion, clearQaHistory, getQaHistory, type QaHistoryEntry } from '../../qa/api';
 import { RelevantReviews } from '../../qa/components/RelevantReviews';
+import { QuickQuestionPicker } from '../../qa/components/QuickQuestionPicker';
 import { SupportingReviews } from '../../qa/components/SupportingReviews';
 import { getReviewSummary } from '../../reviews/api';
 import { ReviewBrowser } from '../../reviews/components/ReviewBrowser';
@@ -39,6 +40,7 @@ interface QuestionDraft {
   visitId: string;
   value: string;
   touched: boolean;
+  selected: string[];
 }
 
 interface QaPageError {
@@ -131,6 +133,7 @@ export function TargetWorkspacePage() {
   const [reviewRevision, setReviewRevision] = useState(0);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null);
   const [askingVisitId, setAskingVisitId] = useState<string | null>(null);
+  const [batchProgress, setBatchProgress] = useState('');
   const [qaHistory, setQaHistory] = useState<{
     visitId: string;
     entries: QaHistoryEntry[];
@@ -159,7 +162,7 @@ export function TargetWorkspacePage() {
   const currentQuestion =
     questionDraft && questionDraft.visitId === qaVisitId
       ? questionDraft
-      : { visitId: qaVisitId, value: '', touched: false };
+      : { visitId: qaVisitId, value: '', touched: false, selected: [] };
   const questionError =
     currentQuestion.touched && !currentQuestion.value.trim()
       ? 'Enter a question about this target’s reviews.'
@@ -175,6 +178,7 @@ export function TargetWorkspacePage() {
   const qaEnabled =
     (currentWorkspace?.summary?.reviewCount ?? 0) > 0 && !currentWorkspace?.summaryError;
   const qaAvailability = currentWorkspace ? qaAvailabilityMessage(currentWorkspace) : null;
+  const askDisabled = !qaEnabled || !currentQaHistory || isAsking || isClearing;
 
   useEffect(() => {
     if (!targetId) return;
@@ -389,39 +393,50 @@ export function TargetWorkspacePage() {
 
   async function handleAskQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!targetId || !qaEnabled || !currentQaHistory || isAsking || isClearing) return;
-
-    const question = currentQuestion.value.trim();
-    setQuestionDraft({ ...currentQuestion, visitId: qaVisitId, touched: true });
-    if (!question) return;
+    if (!targetId || askDisabled) return;
+    const typed = currentQuestion.value.trim();
+    const questions = typed ? [typed] : currentQuestion.selected;
+    if (!questions.length) {
+      setQuestionDraft({ ...currentQuestion, touched: true });
+      return;
+    }
 
     const requestedId = targetId;
     const epoch = navigationEpoch.current;
     const isCurrent = () => navigationEpoch.current === epoch;
     setAskingVisitId(qaVisitId);
+    setBatchProgress('');
     setClearedVisitId(null);
     setQaError(null);
-    try {
-      const answer = await askQuestion(client, requestedId, question);
+    const errors: string[] = [];
+    function reportFailure(question: string, message: string) {
+      errors.push(typed ? message : `“${question}” — ${message}`);
+      setQaError({ visitId: qaVisitId, message: errors.join(' ') });
+    }
+    for (const [index, question] of questions.entries()) {
       if (!isCurrent()) return;
-      if (answer.target.id !== requestedId) {
-        setQaError({ visitId: qaVisitId, message: QA_TARGET_MISMATCH_MESSAGE });
-        return;
-      }
-      setQaHistory((current) => ({
-        visitId: qaVisitId,
-        entries: [
-          ...(current?.visitId === qaVisitId ? current.entries : []),
-          { ...answer, question },
-        ],
-      }));
-    } catch (error) {
-      if (isCurrent()) setQaError({ visitId: qaVisitId, message: errorMessage(error) });
-    } finally {
-      if (isCurrent()) {
-        setAskingVisitId((current) => (current === qaVisitId ? null : current));
+      if (!typed) setBatchProgress(`Asking ${index + 1} of ${questions.length}…`);
+      try {
+        const answer = await askQuestion(client, requestedId, question);
+        if (!isCurrent()) return;
+        if (answer.target.id !== requestedId) {
+          reportFailure(question, QA_TARGET_MISMATCH_MESSAGE);
+          continue;
+        }
+        setQaHistory((current) => ({
+          visitId: qaVisitId,
+          entries: [
+            ...(current?.visitId === qaVisitId ? current.entries : []),
+            { ...answer, question },
+          ],
+        }));
+      } catch (error) {
+        if (!isCurrent()) return;
+        reportFailure(question, errorMessage(error));
       }
     }
+    setAskingVisitId(null);
+    if (!typed) setQuestionDraft({ ...currentQuestion, selected: [], touched: false });
   }
 
   async function handleClearHistory() {
@@ -623,11 +638,12 @@ export function TargetWorkspacePage() {
                         visitId: qaVisitId,
                         value: event.currentTarget.value,
                         touched: true,
+                        selected: [],
                       })
                     }
                     rows={4}
                     value={currentQuestion.value}
-                    disabled={!qaEnabled || !currentQaHistory || isAsking || isClearing}
+                    disabled={askDisabled}
                   />
                   {questionError && (
                     <p className="field-error" id="qa-question-error" role="alert">
@@ -635,21 +651,33 @@ export function TargetWorkspacePage() {
                     </p>
                   )}
                 </div>
+                <QuickQuestionPicker
+                  key={qaVisitId}
+                  visible={!currentQuestion.value.length}
+                  disabled={askDisabled}
+                  selected={currentQuestion.selected}
+                  onSelect={(selected) =>
+                    setQuestionDraft({ ...currentQuestion, selected, touched: false })
+                  }
+                />
                 <button
                   className="button button-primary"
                   disabled={
-                    !qaEnabled ||
-                    !currentQaHistory ||
-                    !currentQuestion.value.trim() ||
-                    isAsking ||
-                    isClearing
+                    askDisabled ||
+                    (!currentQuestion.value.trim() && !currentQuestion.selected.length)
                   }
                   type="submit"
                 >
-                  {isAsking ? 'Asking…' : 'Ask question'}
+                  {isAsking
+                    ? 'Asking…'
+                    : currentQuestion.selected.length > 1
+                      ? `Ask ${currentQuestion.selected.length} questions`
+                      : 'Ask question'}
                 </button>
               </form>
-              {isAsking && <LoadingState label="ReviewLens is analyzing your question…" />}
+              {isAsking && (
+                <LoadingState label={batchProgress || 'ReviewLens is analyzing your question…'} />
+              )}
               {currentQaError && (
                 <p className="form-error-summary" role="alert">
                   {currentQaError}

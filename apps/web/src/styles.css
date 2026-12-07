@@ -293,6 +293,22 @@ body {
   width: 100%;
 }
 
+.quick-question-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.quick-question-picker p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.quick-question-picker .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .qa-question {
   min-height: 7em;
   resize: vertical;

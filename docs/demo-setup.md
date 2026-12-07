@@ -173,6 +173,13 @@ This rehearsal verifies a successful single-page import and persisted run inform
 
 This historical rehearsal did not inspect saved review content: review storage was not present at `6f79e84`. Do not use it as live acceptance evidence for the later storage, authorization or result-reporting changes.
 
+## Ask saved quick questions (S3-023)
+
+1. Prepare a signed-in user with at least two saved quick questions and an analysis with saved reviews.
+2. Open that analysis with a blank question box. Select the second quick question, then the first. Press **Ask 2 questions**. Watch the progress and confirm the answers appear in the user's saved list order.
+3. Leave and reopen the same analysis. Show each question and its answer in history. These use the same persisted exchanges and evidence as typed questions.
+4. Select a quick question, type into the question box, then erase the text. The buttons return with the selection cleared. On an analysis with zero reviews, the controls are disabled.
+
 ## Repeat or recover safely
 
 - Reuse the separate browser profiles and existing rehearsal targets when appropriate. Creating or ingesting again can add new records and spend more provider searches; see S3-011 for missing-ID ambiguity and historical duplicates.
