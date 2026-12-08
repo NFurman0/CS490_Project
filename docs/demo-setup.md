@@ -175,7 +175,7 @@ This historical rehearsal did not inspect saved review content: review storage w
 
 ## Ask saved quick questions (S3-023)
 
-1. Prepare a signed-in user with at least two saved quick questions and an analysis with saved reviews.
+1. On a build with S3-022 and S3-023, open an analysis with saved reviews. Follow **Set up quick questions** (or **Edit quick questions** for an existing list) to `/quick-questions`. Save at least two questions and return to the analysis.
 2. Open that analysis with a blank question box. Select the second quick question, then the first. Press **Ask 2 questions**. Watch the progress and confirm the answers appear in the user's saved list order.
 3. Leave and reopen the same analysis. Show each question and its answer in history. These use the same persisted exchanges and evidence as typed questions.
 4. Select a quick question, type into the question box, then erase the text. The buttons return with the selection cleared. On an analysis with zero reviews, the controls are disabled.

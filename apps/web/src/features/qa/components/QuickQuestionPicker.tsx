@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import type { QuickQuestions } from '@reviewlens/shared';
 import { useApi } from '../../../lib/api-context';
 import { loadQuickQuestions } from '../api';
@@ -39,12 +40,17 @@ export function QuickQuestionPicker({ visible, disabled, selected, onSelect }: P
     );
   if (!list) return null;
   if (!list.isSetUp)
-    return <p className="field-hint">Set up quick questions to ask your saved questions here.</p>;
-  if (!list.questions.length) return null;
+    return (
+      <p className="field-hint">
+        <Link to="/quick-questions">Set up quick questions</Link> to ask your saved questions here.
+      </p>
+    );
+  const editLink = <Link to="/quick-questions">Edit quick questions</Link>;
+  if (!list.questions.length) return <p className="field-hint">{editLink}</p>;
 
   return (
     <div className="quick-question-picker" role="group" aria-label="Quick questions">
-      <p className="field-hint">Quick questions · Select one or more, then ask.</p>
+      <p className="field-hint">Quick questions · Select one or more, then ask. {editLink}</p>
       {list.questions.map((question) => {
         const pressed = selected.includes(question);
         return (

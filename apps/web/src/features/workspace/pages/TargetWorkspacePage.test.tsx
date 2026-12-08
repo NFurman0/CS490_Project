@@ -182,7 +182,10 @@ describe('TargetWorkspacePage', () => {
 
     it('shows the setup prompt for a new user', async () => {
       openWorkspace({ isSetUp: false, questions: [] });
-      expect(await screen.findByText(/Set up quick questions/)).toBeVisible();
+      expect(await screen.findByRole('link', { name: 'Set up quick questions' })).toHaveAttribute(
+        'href',
+        '/quick-questions',
+      );
       expect(screen.queryByRole('group', { name: 'Quick questions' })).toBeNull();
     });
 
@@ -191,6 +194,10 @@ describe('TargetWorkspacePage', () => {
       const input = await screen.findByRole('textbox', { name: 'Your question' });
       await waitFor(() => expect(input).toBeEnabled());
       expect(screen.queryByText(/Set up quick questions/)).toBeNull();
+      expect(screen.getByRole('link', { name: 'Edit quick questions' })).toHaveAttribute(
+        'href',
+        '/quick-questions',
+      );
       expect(screen.queryByRole('group', { name: 'Quick questions' })).toBeNull();
     });
 
