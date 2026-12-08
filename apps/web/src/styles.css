@@ -374,6 +374,32 @@ body {
   flex: none;
 }
 
+/* Match the edited-review warning's bordered icon/text language while using red for a failed run. */
+.ingestion-preserved-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+  max-width: 75ch;
+  margin: var(--space-2) 0;
+  padding: 0.65em 0.75em;
+  border: 1px solid rgba(185, 28, 28, 0.32);
+  border-radius: 0.45em;
+  background: #fef2f2;
+  color: #7f1d1d;
+  line-height: 1.5;
+}
+
+.ingestion-preserved-alert svg {
+  flex: none;
+  margin-top: 0.1em;
+  opacity: 0.78;
+}
+
+.ingestion-preserved-alert p {
+  margin: var(--space-1) 0 0;
+  color: #681818;
+}
+
 /* The shared paragraph width would wrap the badge under the source link. */
 .review-browser-item .review-meta-edited {
   display: flex;

@@ -120,7 +120,7 @@ describe('TargetWorkspacePage', () => {
       renderPage();
     }
 
-    it('sends the selection sequentially in saved order, shows progress, and adds each answer', async () => {
+    it('sends the selection sequentially in saved order and shows the newest answer first', async () => {
       let finishFirst!: (value: ReturnType<typeof savedQuestion>) => void;
       api.post
         .mockReturnValueOnce(
@@ -150,8 +150,9 @@ describe('TargetWorkspacePage', () => {
         'listitem',
       );
       expect(history).toHaveLength(2);
-      expect(history[0]).toHaveTextContent(questions[0]!);
-      expect(history[1]).toHaveTextContent(questions[1]!);
+      // Requests keep the saved order, while S3-025 intentionally renders newest answers first.
+      expect(history[0]).toHaveTextContent(questions[1]!);
+      expect(history[1]).toHaveTextContent(questions[0]!);
     });
 
     it('clears selected buttons when the user types, including after the input is emptied', async () => {
@@ -332,6 +333,136 @@ describe('TargetWorkspacePage', () => {
     );
     expect(ingestion).toHaveTextContent('Latest ingestion attempt: Failed');
     expect(ingestion).toHaveTextContent('The review service could not provide results.');
+  });
+
+  // S3-012 keeps failed-attempt feedback and the last known-good dataset visible
+  // together, so a zero-row failed run cannot be mistaken for an empty workspace.
+  it('shows a safe retained-data alert while summary, browser, Q&A, and retry remain usable', async () => {
+    reviewDataset.get.mockResolvedValue({
+      target: { id: target.id, name: target.name, platform: 'google_maps' },
+      reviews: [
+        {
+          id: 'saved-review',
+          text: 'The prior saved review remains browsable.',
+          rating: 5,
+          reviewerName: 'Saved reviewer',
+          publishedAt: '2026-01-01',
+          reviewUrl: null,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      totalCount: 1,
+      totalPages: 1,
+      unfilteredCount: 1,
+      filters: {},
+    });
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post
+      .mockResolvedValueOnce({
+        ...succeededRun,
+        id: 'failed-refresh',
+        status: 'failed',
+        errorCode: 'PROVIDER_ERROR',
+        reviewCount: 0,
+        providerDetails: 'SerpApi key rejected',
+        databaseDetails: 'Prisma connection string',
+      })
+      .mockResolvedValueOnce(savedQuestion('answer-after-failure'));
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    const browser = await screen.findByRole('region', { name: 'All saved reviews' });
+    expect(browser).toHaveTextContent('The prior saved review remains browsable.');
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+
+    const alert = await within(ingestion).findByRole('alert');
+    expect(alert).toHaveTextContent('Re-ingestion failed. Your previous data remains available.');
+    expect(alert).toHaveTextContent(
+      'The review service could not provide results. Please try again later.',
+    );
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(ingestion).toHaveTextContent('Current accumulated dataset: 12 saved reviews');
+    expect(browser).toHaveTextContent('The prior saved review remains browsable.');
+    expect(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
+
+    const question = screen.getByRole('textbox', { name: 'Your question' });
+    expect(question).toBeEnabled();
+    fireEvent.change(question, { target: { value: 'Can I still use my saved reviews?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask question' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(api.post).toHaveBeenLastCalledWith('/api/analysis-targets/target-1/qa', {
+      question: 'Can I still use my saved reviews?',
+    });
+    expect(
+      screen.queryByText(/SerpApi key rejected|Prisma connection string/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not claim previous data remains after a first-ever failed ingestion', async () => {
+    reviewSummary.get.mockResolvedValue(emptySummary);
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(null);
+    api.post.mockResolvedValueOnce({
+      ...succeededRun,
+      id: 'first-failure',
+      status: 'failed',
+      errorCode: 'PROVIDER_TIMEOUT',
+      reviewCount: 0,
+    });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Start ingestion' }));
+    expect(await within(ingestion).findByRole('alert')).toHaveTextContent(
+      'The review source timed out. Please try again later.',
+    );
+    expect(ingestion).not.toHaveTextContent('Your previous data remains available');
+    expect(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' })).toBeEnabled();
+  });
+
+  it('does not show a failed re-ingestion alert for a successful partial refresh', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post.mockResolvedValueOnce({
+      ...succeededRun,
+      id: 'partial-refresh',
+      errorCode: 'PROVIDER_TIMEOUT',
+      reviewCount: 1,
+    });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(await within(ingestion).findByRole('alert')).toHaveTextContent(
+      'Collection stopped early',
+    );
+    expect(ingestion).toHaveTextContent('Partially succeeded');
+    expect(ingestion).not.toHaveTextContent('Re-ingestion failed');
+    expect(ingestion).not.toHaveTextContent('Your previous data remains available');
+  });
+
+  it('removes the failed re-ingestion alert after a later retry succeeds', async () => {
+    api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+    api.post
+      .mockResolvedValueOnce({
+        ...succeededRun,
+        id: 'failed-refresh',
+        status: 'failed',
+        errorCode: 'PROVIDER_QUOTA_EXHAUSTED',
+        reviewCount: 0,
+      })
+      .mockResolvedValueOnce({ ...succeededRun, id: 'successful-retry', reviewCount: 0 });
+    renderPage();
+
+    const ingestion = await screen.findByRole('region', { name: 'Review ingestion' });
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+    expect(
+      await within(ingestion).findByText(/Your previous data remains available/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(ingestion).getByRole('button', { name: 'Fetch Latest Reviews' }));
+    await waitFor(() => expect(ingestion).toHaveTextContent('Latest ingestion attempt: Succeeded'));
+    expect(ingestion).not.toHaveTextContent('Re-ingestion failed');
+    expect(ingestion).not.toHaveTextContent('Your previous data remains available');
   });
 
   it('labels an accumulated total as last confirmed when its refresh fails', async () => {

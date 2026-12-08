@@ -584,11 +584,39 @@ export function TargetWorkspacePage() {
                         {ingestionMessageFor(currentWorkspace.run.errorCode)}
                       </p>
                     )}
-                  {!isStarting && currentWorkspace.run?.status === 'failed' && (
-                    <p className="form-error-summary" role="alert">
-                      {ingestionMessageFor(currentWorkspace.run.errorCode)}
-                    </p>
-                  )}
+                  {!isStarting &&
+                    currentWorkspace.run?.status === 'failed' &&
+                    ((currentWorkspace.summary?.reviewCount ?? 0) > 0 ? (
+                      // A failed attempt has no promoted rows, but the independently
+                      // confirmed accumulated dataset remains the current usable data.
+                      <div className="ingestion-preserved-alert" role="alert">
+                        <svg
+                          aria-hidden="true"
+                          focusable="false"
+                          viewBox="0 0 20 20"
+                          width="20"
+                          height="20"
+                          fill="none"
+                        >
+                          <circle cx="10" cy="10" r="8" fill="currentColor" opacity="0.18" />
+                          <path
+                            d="m7 7 6 6m0-6-6 6"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                        <div>
+                          <strong>Re-ingestion failed.</strong> Your previous data remains
+                          available.
+                          <p>{ingestionMessageFor(currentWorkspace.run.errorCode)}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="form-error-summary" role="alert">
+                        {ingestionMessageFor(currentWorkspace.run.errorCode)}
+                      </p>
+                    ))}
                 </>
               )}
               {startError && startError.targetId === targetId && (
