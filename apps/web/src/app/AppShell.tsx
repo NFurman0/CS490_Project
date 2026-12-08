@@ -18,7 +18,14 @@ export function AppShell() {
         <Link to="/" className="wordmark">
           ReviewLens
         </Link>
-        <AccountControls />
+        <div className="header-actions">
+          <Show when="signed-in">
+            <Link to="/quick-questions" className="button quick-questions-link">
+              Quick Questions
+            </Link>
+          </Show>
+          <AccountControls />
+        </div>
       </header>
       <div key={sessionId} className={`shell-body${hasSidebar ? ' shell-body-with-sidebar' : ''}`}>
         <Show when="signed-in">
