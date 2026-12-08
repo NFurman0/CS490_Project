@@ -25,6 +25,7 @@ const users = createUsersRepository(testPrisma);
 const targets = createTargetsRepository(testPrisma);
 const reviews = createReviewsRepository(testPrisma);
 const sourceUrl = 'https://maps.google.com/?cid=123456';
+const reviewUrl = (id: string) => `https://www.google.com/maps/reviews/data=!4m8!1s${id}`;
 const raw = (id: string | null, text = 'Old', rating = 4): RawReview => ({
   sourceReviewId: id,
   text,
@@ -346,6 +347,190 @@ describe.skipIf(!hasTestDatabase)('re-ingestion merge (PostgreSQL)', () => {
     expect(await rows(target.id)).toHaveLength(1);
     expect(await testPrisma.ingestionRun.count({ where: { targetId: target.id } })).toBe(3);
     expect(first.body.data.reviewCount).toBe(1);
+  });
+
+  it('promotes a fallback-only review when its source ID appears later', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw(null, 'Same wording')]));
+    const [original] = await rows(target.id);
+
+    const promoted = await ingest(target.id, batch([raw('stable-1', 'Same wording')]));
+
+    expect(promoted.body.data).toMatchObject({ reviewCount: 0, editedCount: 0 });
+    expect(await rows(target.id)).toMatchObject([
+      { id: original!.id, sourceReviewId: 'stable-1', text: 'Same wording' },
+    ]);
+  });
+
+  it('promotes a verified review URL to a source ID while applying an edit in place', async () => {
+    const target = await targetFor();
+    const url = reviewUrl('url-to-id');
+    await ingest(target.id, batch([{ ...raw(null, 'Before'), reviewUrl: url }]));
+    const [original] = await rows(target.id);
+
+    const promoted = await ingest(
+      target.id,
+      batch([{ ...raw('stable-1', 'After', 2), reviewUrl: url }]),
+    );
+
+    expect(promoted.body.data).toMatchObject({ reviewCount: 0, editedCount: 1 });
+    expect(await rows(target.id)).toMatchObject([
+      { id: original!.id, sourceReviewId: 'stable-1', text: 'After', rating: 2 },
+    ]);
+  });
+
+  it('keeps a known source ID when a later edited observation temporarily omits it', async () => {
+    const target = await targetFor();
+    const url = reviewUrl('temporary-omission');
+    await ingest(target.id, batch([{ ...raw('stable-1', 'Before'), reviewUrl: url }]));
+    const [original] = await rows(target.id);
+
+    const refresh = await ingest(target.id, batch([{ ...raw(null, 'After', 3), reviewUrl: url }]));
+
+    expect(refresh.body.data).toMatchObject({ reviewCount: 0, editedCount: 1 });
+    expect(await rows(target.id)).toMatchObject([
+      { id: original!.id, sourceReviewId: 'stable-1', text: 'After', rating: 3 },
+    ]);
+  });
+
+  it('uses a unique fallback when a later unchanged observation temporarily omits its ID', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw('stable-1', 'Unchanged')]));
+    const [original] = await rows(target.id);
+
+    const refresh = await ingest(target.id, batch([raw(null, ' Unchanged ')]));
+
+    expect(refresh.body.data).toMatchObject({ reviewCount: 0, editedCount: 0 });
+    expect(await rows(target.id)).toMatchObject([
+      { id: original!.id, sourceReviewId: 'stable-1', text: 'Unchanged' },
+    ]);
+  });
+
+  it('keeps one promoted row across repeated batches with and without its source ID', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw(null, 'Repeated')]));
+    const [original] = await rows(target.id);
+    await ingest(target.id, batch([raw('stable-1', 'Repeated')]));
+    await ingest(target.id, batch([raw(null, 'Repeated')]));
+    const fourth = await ingest(target.id, batch([raw('stable-1', 'Repeated')]));
+
+    expect(fourth.body.data.reviewCount).toBe(0);
+    expect(await rows(target.id)).toMatchObject([{ id: original!.id, sourceReviewId: 'stable-1' }]);
+    expect(await testPrisma.ingestionRun.count({ where: { targetId: target.id } })).toBe(4);
+  });
+
+  it('converges a fallback then source-ID transition within one batch on one insert', async () => {
+    const target = await targetFor();
+
+    const run = await ingest(
+      target.id,
+      batch([raw(null, 'Within batch'), raw('stable-1', 'Within batch')]),
+    );
+
+    expect(run.body.data.reviewCount).toBe(1);
+    expect(await rows(target.id)).toMatchObject([
+      { sourceReviewId: 'stable-1', text: 'Within batch' },
+    ]);
+  });
+
+  it('does not demote a source ID when the last matching item in one batch omits it', async () => {
+    const target = await targetFor();
+
+    const run = await ingest(
+      target.id,
+      batch([raw('stable-1', 'Within batch'), raw(null, 'Within batch')]),
+    );
+
+    expect(run.body.data.reviewCount).toBe(1);
+    expect(await rows(target.id)).toMatchObject([
+      { sourceReviewId: 'stable-1', text: 'Within batch' },
+    ]);
+  });
+
+  it('refuses an ambiguous fallback shared by distinct stable source IDs', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw('stable-a', 'Identical'), raw('stable-b', 'Identical')]));
+
+    const ambiguous = await ingest(target.id, batch([raw(null, 'Identical')]));
+    const stored = await rows(target.id);
+
+    expect(ambiguous.body.data.reviewCount).toBe(1);
+    expect(stored).toHaveLength(3);
+    expect(stored.filter((row) => row.sourceReviewId !== null)).toHaveLength(2);
+    expect(stored.filter((row) => row.sourceReviewId === null)).toHaveLength(1);
+  });
+
+  it('keeps distinct stable IDs separate even when their URL and content are identical', async () => {
+    const target = await targetFor();
+    const url = reviewUrl('conflicting-stable-ids');
+
+    const run = await ingest(
+      target.id,
+      batch([
+        { ...raw('stable-a', 'Identical'), reviewUrl: url },
+        { ...raw('stable-b', 'Identical'), reviewUrl: url },
+      ]),
+    );
+
+    expect(run.body.data.reviewCount).toBe(2);
+    expect((await rows(target.id)).map((row) => row.sourceReviewId).sort()).toEqual([
+      'stable-a',
+      'stable-b',
+    ]);
+  });
+
+  it('refuses an ambiguous review-URL alias shared by two stable rows', async () => {
+    const target = await targetFor();
+    const url = reviewUrl('ambiguous-url');
+    await ingest(
+      target.id,
+      batch([
+        { ...raw('stable-a', 'First'), reviewUrl: url },
+        { ...raw('stable-b', 'Second'), reviewUrl: url },
+      ]),
+    );
+
+    const ambiguous = await ingest(target.id, batch([{ ...raw(null, 'Third'), reviewUrl: url }]));
+
+    expect(ambiguous.body.data.reviewCount).toBe(1);
+    expect(await rows(target.id)).toHaveLength(3);
+  });
+
+  it('preserves a Q&A review reference when fallback identity is promoted to a source ID', async () => {
+    const target = await targetFor();
+    await ingest(target.id, batch([raw(null, 'Referenced wording')]));
+    const [original] = await rows(target.id);
+    const exchange = await testPrisma.qaExchange.create({
+      data: {
+        targetId: target.id,
+        question: 'What was mentioned?',
+        answer: 'Referenced wording.',
+        outcome: 'GROUNDED_ANSWER',
+        reviewCount: 1,
+        reviewsUsed: 1,
+        contextTruncated: false,
+      },
+    });
+    await testPrisma.qaExchangeReview.create({
+      data: {
+        qaExchangeId: exchange.id,
+        targetId: target.id,
+        reviewId: original!.id,
+        position: 0,
+        ratingAtAsk: original!.rating,
+      },
+    });
+
+    await ingest(target.id, batch([raw('stable-1', 'Referenced wording')]));
+
+    expect(await rows(target.id)).toMatchObject([{ id: original!.id, sourceReviewId: 'stable-1' }]);
+    expect(
+      await testPrisma.qaExchangeReview.findUnique({
+        where: {
+          qaExchangeId_reviewId: { qaExchangeId: exchange.id, reviewId: original!.id },
+        },
+      }),
+    ).toMatchObject({ reviewId: original!.id, targetId: target.id });
   });
 
   it('updates only the newest pre-existing duplicate without deleting legacy rows', async () => {

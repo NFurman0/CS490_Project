@@ -1,6 +1,65 @@
 import type { IngestionRun, Prisma, PrismaClient, Review } from '@prisma/client';
 import type { NormalizedReview } from '../ingestion/review-normalizer.js';
-import { reviewIdentity } from './active-review-dataset.js';
+import {
+  reviewIdentity,
+  reviewIdentityAliases,
+  type ReviewIdentityInput,
+} from './active-review-dataset.js';
+
+interface MergeCandidate {
+  persisted: Review | null;
+  current: ReviewIdentityInput;
+  incoming: NormalizedReview | null;
+}
+
+function hasConflictingStrongerIdentity(
+  incomingAliases: readonly string[],
+  candidateAliases: readonly string[],
+  matchedAlias: string,
+): boolean {
+  const strongerPrefixes = matchedAlias.startsWith('fallback:')
+    ? ['source:', 'url:']
+    : matchedAlias.startsWith('url:')
+      ? ['source:']
+      : [];
+  return strongerPrefixes.some((prefix) => {
+    const incoming = incomingAliases.find((identity) => identity.startsWith(prefix));
+    const candidate = candidateAliases.find((identity) => identity.startsWith(prefix));
+    // Missing data permits promotion or temporary omission; two known values must agree.
+    return incoming !== undefined && candidate !== undefined && incoming !== candidate;
+  });
+}
+
+/** Exact primary duplicates keep newest-row behavior; weaker aliases must be unique and safe. */
+function findMergeCandidate(
+  candidates: readonly MergeCandidate[],
+  incoming: NormalizedReview,
+): MergeCandidate | null {
+  if (incoming.sourceReviewId) {
+    const sourceIdentity = reviewIdentity(incoming);
+    const exactSource = candidates.filter(
+      (candidate) => reviewIdentity(candidate.current) === sourceIdentity,
+    );
+    // Stable-ID legacy duplicates retain the established newest-row update policy.
+    if (exactSource.length > 0) return exactSource.at(-1)!;
+  }
+
+  const incomingAliases = reviewIdentityAliases(incoming);
+  for (const alias of incomingAliases) {
+    const matches = candidates.filter((candidate) => {
+      const candidateAliases = reviewIdentityAliases(candidate.current);
+      return (
+        candidateAliases.includes(alias) &&
+        !hasConflictingStrongerIdentity(incomingAliases, candidateAliases, alias)
+      );
+    });
+    if (matches.length === 0) continue;
+    // Ambiguity at a stronger alias must not be bypassed through a weaker one.
+    if (matches.length !== 1) return null;
+    return matches[0]!;
+  }
+  return null;
+}
 
 /** The owner ID comes from the verified session, never from a review or URL body. */
 export interface ReviewsRepository {
@@ -45,13 +104,32 @@ export function createReviewsRepository(prisma: PrismaClient): ReviewsRepository
           where: { targetId, target: { ownerId } },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         });
-        const byIdentity = new Map(existing.map((row) => [reviewIdentity(row), row]));
-        // Last occurrence in a provider batch wins; existing legacy duplicates
-        // remain untouched except for the newest row (cleanup belongs to S3-011).
-        const batch = new Map(reviews.map((review) => [reviewIdentity(review), review]));
+        const candidates: MergeCandidate[] = existing.map((row) => ({
+          persisted: row,
+          current: row,
+          incoming: null,
+        }));
+        // Plan before writing so identity transitions within one provider batch
+        // converge on one action. The last occurrence still supplies final fields.
+        for (const review of reviews) {
+          const prior = findMergeCandidate(candidates, review);
+          if (prior) {
+            const promoted = {
+              ...review,
+              // A temporary provider omission must not demote a known stable ID.
+              sourceReviewId: review.sourceReviewId ?? prior.current.sourceReviewId,
+            };
+            prior.current = promoted;
+            prior.incoming = promoted;
+          } else {
+            candidates.push({ persisted: null, current: review, incoming: review });
+          }
+        }
         let insertedCount = 0;
         let editedCount = 0;
-        for (const review of batch.values()) {
+        for (const candidate of candidates) {
+          const review = candidate.incoming;
+          if (!review) continue;
           const data = {
             sourceReviewId: review.sourceReviewId,
             text: review.text,
@@ -61,7 +139,7 @@ export function createReviewsRepository(prisma: PrismaClient): ReviewsRepository
             reviewUrl: review.reviewUrl,
             metadata: JSON.parse(JSON.stringify(review.metadata)) as Prisma.InputJsonValue,
           };
-          const prior = byIdentity.get(reviewIdentity(review));
+          const prior = candidate.persisted;
           if (prior) {
             // A stable ID/link survives wording edits. Compare before updating so
             // metadata-only refreshes and repeated batches do not count as edits.
