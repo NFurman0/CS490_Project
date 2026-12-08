@@ -90,13 +90,16 @@ describe.skipIf(!hasTestDatabase)('review CSV export (PostgreSQL)', () => {
 
   it('exports the latest copy of a re-ingested review once, matching the summary count', async () => {
     const target = await createTarget('clerk_a', 'Cafe A');
+    // Explicit, increasing save times: rows inserted within one millisecond would
+    // otherwise be ordered by their random UUIDs, and this test would flake on fast CI.
+    const savedAt = (second: number) => new Date(`2026-12-01T10:00:0${second}.000Z`);
     await testPrisma.review.create({
       data: {
         targetId: target.id,
         sourceReviewId: 'one',
         text: 'Old opinion.',
         rating: 2,
-        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        createdAt: savedAt(1),
       },
     });
     await testPrisma.review.create({
@@ -105,7 +108,7 @@ describe.skipIf(!hasTestDatabase)('review CSV export (PostgreSQL)', () => {
         sourceReviewId: 'two',
         text: 'Fine.',
         rating: 3,
-        createdAt: new Date('2026-01-02T00:00:00.000Z'),
+        createdAt: savedAt(2),
       },
     });
     await testPrisma.review.create({
@@ -114,7 +117,7 @@ describe.skipIf(!hasTestDatabase)('review CSV export (PostgreSQL)', () => {
         sourceReviewId: 'one',
         text: 'Updated opinion.',
         rating: 5,
-        createdAt: new Date('2026-01-03T00:00:00.000Z'),
+        createdAt: savedAt(3),
       },
     });
     const app = appFor('clerk_a');

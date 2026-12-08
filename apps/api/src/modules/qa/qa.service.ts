@@ -192,7 +192,7 @@ export function createQaService({
 
     async getHistory(ownerId: string, targetId: string): Promise<QaHistoryEntry[]> {
       const target = await getOwnedTargetOrThrow(targets, ownerId, targetId);
-      return history.findByTarget(target.id);
+      return history.findByTarget(ownerId, target.id);
     },
 
     async clearHistory(ownerId: string, targetId: string): Promise<void> {

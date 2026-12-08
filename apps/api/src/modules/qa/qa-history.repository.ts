@@ -18,7 +18,8 @@ export interface NewQaExchange {
 export interface QaHistoryRepository {
   reserveAskOrder(): Promise<number>;
   create(exchange: NewQaExchange): Promise<{ id: string; createdAt: Date }>;
-  findByTarget(targetId: string): Promise<QaHistoryEntry[]>;
+  /** Owner-scoped in SQL too, like ReviewsRepository.findByTarget. */
+  findByTarget(ownerId: string, targetId: string): Promise<QaHistoryEntry[]>;
   clearByTarget(ownerId: string, targetId: string): Promise<void>;
 }
 
@@ -172,9 +173,11 @@ export function createQaHistoryRepository(
       });
     },
 
-    async findByTarget(targetId) {
+    async findByTarget(ownerId, targetId) {
       const exchanges = await prisma.qaExchange.findMany({
-        where: { targetId },
+        // Callers check ownership first; the owner filter keeps this read safe
+        // on its own, so no other user's Q&A can be returned (S3-BR-030).
+        where: { targetId, target: { ownerId } },
         orderBy: { askOrder: 'asc' },
         include: historyInclude,
       });
