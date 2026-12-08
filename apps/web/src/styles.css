@@ -52,11 +52,10 @@ body {
   text-decoration: none;
 }
 
-.wordmark {
-  color: var(--color-text);
-  text-decoration: none;
-  font-weight: 700;
-  font-size: 1.25em;
+.wordmark img {
+  display: block;
+  height: 2.25rem;
+  width: auto;
 }
 
 .account-controls {
@@ -64,15 +63,14 @@ body {
   align-items: center;
 }
 
-/* Official wordmark from the Roblox press kit (https://about.roblox.com/press-kit). */
 .reviewlens-sign-in-header::before {
   content: '';
   display: block;
-  inline-size: 7rem;
-  aspect-ratio: 800 / 148;
+  inline-size: 8rem;
+  aspect-ratio: 720 / 284;
   margin-inline: auto;
   margin-block-end: var(--space-1);
-  background: url('./assets/roblox-wordmark-black.svg') center / contain no-repeat;
+  background: url('./assets/roblox-drawing.png') center / contain no-repeat;
 }
 
 /* Hide the attribution row while keeping sign-up links and the development notice visible. */
