@@ -91,13 +91,31 @@ describe.skipIf(!hasTestDatabase)('review CSV export (PostgreSQL)', () => {
   it('exports the latest copy of a re-ingested review once, matching the summary count', async () => {
     const target = await createTarget('clerk_a', 'Cafe A');
     await testPrisma.review.create({
-      data: { targetId: target.id, sourceReviewId: 'one', text: 'Old opinion.', rating: 2 },
+      data: {
+        targetId: target.id,
+        sourceReviewId: 'one',
+        text: 'Old opinion.',
+        rating: 2,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
     });
     await testPrisma.review.create({
-      data: { targetId: target.id, sourceReviewId: 'two', text: 'Fine.', rating: 3 },
+      data: {
+        targetId: target.id,
+        sourceReviewId: 'two',
+        text: 'Fine.',
+        rating: 3,
+        createdAt: new Date('2026-01-02T00:00:00.000Z'),
+      },
     });
     await testPrisma.review.create({
-      data: { targetId: target.id, sourceReviewId: 'one', text: 'Updated opinion.', rating: 5 },
+      data: {
+        targetId: target.id,
+        sourceReviewId: 'one',
+        text: 'Updated opinion.',
+        rating: 5,
+        createdAt: new Date('2026-01-03T00:00:00.000Z'),
+      },
     });
     const app = appFor('clerk_a');
 

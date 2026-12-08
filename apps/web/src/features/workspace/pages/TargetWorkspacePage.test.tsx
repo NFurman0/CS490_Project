@@ -150,8 +150,8 @@ describe('TargetWorkspacePage', () => {
         'listitem',
       );
       expect(history).toHaveLength(2);
-      expect(history[0]).toHaveTextContent(questions[0]!);
-      expect(history[1]).toHaveTextContent(questions[1]!);
+      expect(history[0]).toHaveTextContent(questions[1]!);
+      expect(history[1]).toHaveTextContent(questions[0]!);
     });
 
     it('clears selected buttons when the user types, including after the input is emptied', async () => {
