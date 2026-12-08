@@ -132,6 +132,9 @@ describe('createGeminiQaModel', () => {
       'evidence',
       'relevantReviewIds',
     ]);
+    expect(generationConfig.responseSchema.properties.answer.description).toContain(
+      'Never include review ids',
+    );
     expect(generationConfig.responseSchema.properties.relevantReviewIds).toMatchObject({
       type: 'ARRAY',
       items: { type: 'STRING' },

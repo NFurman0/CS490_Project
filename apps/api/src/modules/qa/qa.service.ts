@@ -4,6 +4,7 @@ import type { Logger } from '../../lib/logger.js';
 import type { ReviewsRepository } from '../reviews/reviews.repository.js';
 import { getOwnedTargetOrThrow, type OwnedTargetLookup } from '../targets/owned-target.js';
 import type { QaHistoryRepository } from './qa-history.repository.js';
+import { removeReviewIds } from './qa-answer.js';
 import { buildReviewContext, DEFAULT_CONTEXT_TOKEN_BUDGET } from './qa-context.js';
 import { selectEvidence, type QaEvidence } from './qa-evidence.js';
 import { selectRelevantReviews, type QaRelevantReview } from './qa-relevant.js';
@@ -168,11 +169,20 @@ export function createQaService({
         logger,
         target.id,
       );
+      // Review IDs belong in the structured citations, never in the text users
+      // read (or in saved history). Cleaned for every outcome.
+      const cleaned = removeReviewIds(parsed.data.answer);
+      if (cleaned.removedIds > 0) {
+        logger.warn(
+          { targetId: target.id, removedIds: cleaned.removedIds },
+          'Removed review IDs from the Q&A answer text',
+        );
+      }
 
       return saveAnswer({
         target: summary,
         outcome: parsed.data.outcome,
-        answer: parsed.data.answer,
+        answer: cleaned.answer,
         reviewCount: context.availableReviews,
         context: { reviewsUsed: context.reviews.length, truncated: context.truncated },
         evidence,
