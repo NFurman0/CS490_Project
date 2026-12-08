@@ -58,6 +58,8 @@ This starts both apps:
 - Web: <http://localhost:5173>
 - API: <http://localhost:3000> (check it with <http://localhost:3000/api/health>)
 
+The API regenerates Prisma Client from its schema before starting, so model changes are reflected in local development.
+
 If configuration is missing or invalid, the API stops with a message naming each variable to fix, and the web app shows a configuration error screen instead of the app.
 
 To stop the database: `npm run db:down`. Your data is kept in a Docker volume between runs.

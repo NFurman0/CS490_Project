@@ -86,3 +86,38 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+
+  deploy:
+    name: Deploy ReviewLens to Render
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, typecheck, test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy the checked main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RENDER_API_DEPLOY_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
+          RENDER_WEB_DEPLOY_HOOK: ${{ secrets.RENDER_WEB_DEPLOY_HOOK }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$GITHUB_SHA" != "$main_sha" ]; then
+            echo "Skipping deployment because main has moved since this CI run."
+            exit 0
+          fi
+
+          if [ -z "$RENDER_API_DEPLOY_HOOK" ] || [ -z "$RENDER_WEB_DEPLOY_HOOK" ]; then
+            echo "::error::Set both ReviewLens deploy hook secrets before deploying."
+            exit 1
+          fi
+
+          trigger_deploy() {
+            if ! curl --fail --silent --output /dev/null --max-time 30 \
+              --request POST --url "$2" --url-query "ref=$GITHUB_SHA"; then
+              echo "::error::Render did not accept the $1 deploy request."
+              return 1
+            fi
+          }
+
+          trigger_deploy API "$RENDER_API_DEPLOY_HOOK"
+          trigger_deploy frontend "$RENDER_WEB_DEPLOY_HOOK"
+          echo "Render accepted both deploy requests for $GITHUB_SHA."

@@ -47,6 +47,16 @@ function renderAt(path: string, hasSavedAnalysis = false) {
     let data: unknown = { authenticated: true };
     if (pathname.endsWith('/analysis-targets') || pathname.endsWith('/analysis-targets/recent')) {
       data = hasSavedAnalysis ? [savedTarget] : [];
+    } else if (pathname.endsWith('/quick-questions')) {
+      data = {
+        questions: [],
+        isSetUp: false,
+        suggestions: [
+          'What do reviewers like most?',
+          'What do reviewers complain about most?',
+          'How has sentiment changed recently?',
+        ],
+      };
     } else if (pathname.endsWith('/analysis-targets/target-1')) {
       data = savedTarget;
     } else if (pathname.endsWith('/analysis-targets/target-1/ingestion-runs/latest')) {
@@ -186,6 +196,17 @@ describe('protected pages', () => {
 
     expect(screen.getByRole('heading', { name: 'Create an analysis target' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Create Target/ })).toBeInTheDocument();
+  });
+
+  it('opens Quick Questions from the signed-in header', async () => {
+    clerk.isSignedIn = true;
+    renderAt('/');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Quick Questions' }));
+
+    expect(await screen.findByRole('heading', { name: 'Quick Questions' })).toBeInTheDocument();
+    expect(location()).toBe('/quick-questions');
+    expect(screen.getByText('Not set up yet')).toBeInTheDocument();
   });
 
   it('removes protected content and redirects as soon as the user signs out', async () => {
