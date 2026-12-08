@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --conditions=source src/server.ts",
+    "dev": "npm run db:generate && tsx watch --conditions=source src/server.ts",
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "db:generate": "prisma generate --schema prisma/schema.prisma",

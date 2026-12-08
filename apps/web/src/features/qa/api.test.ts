@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { askQuestion, clearQaHistory, getQaHistory } from './api';
+import { askQuestion, clearQaHistory, getQaHistory, loadQuickQuestions } from './api';
+
+it('loads the signed-in user’s quick questions without passing an owner or target', async () => {
+  const list = { isSetUp: true, questions: ['How is service?'], suggestions: [] };
+  const get = vi.fn().mockResolvedValue(list);
+  await expect(loadQuickQuestions({ get })).resolves.toEqual(list);
+  expect(get).toHaveBeenCalledWith('/api/quick-questions');
+});
 
 it('clears the encoded target history through the authenticated API client', async () => {
   const post = vi.fn().mockResolvedValue(null);

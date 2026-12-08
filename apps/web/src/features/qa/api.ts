@@ -1,3 +1,4 @@
+import type { QuickQuestions } from '@reviewlens/shared';
 import type { ApiClient } from '../../lib/api-client';
 
 export type QaOutcome =
@@ -72,4 +73,7 @@ export async function clearQaHistory(
   targetId: string,
 ): Promise<void> {
   await client.post(`/api/analysis-targets/${encodeURIComponent(targetId)}/qa/clear`, {});
+}
+export function loadQuickQuestions(client: Pick<ApiClient, 'get'>): Promise<QuickQuestions> {
+  return client.get('/api/quick-questions');
 }

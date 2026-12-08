@@ -24,6 +24,7 @@ export interface DownloadedFile {
 export interface ApiClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
+  put<T>(path: string, body: unknown): Promise<T>;
   patch<T>(path: string, body: unknown): Promise<T>;
   delete(path: string): Promise<void>;
   /** A file response, such as an export. Needs the token, so a plain link cannot do it. */
@@ -59,7 +60,7 @@ export function createApiClient({
 }: ApiClientOptions): ApiClient {
   async function send(
     path: string,
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     accept: string,
     requestBody?: unknown,
   ): Promise<Response> {
@@ -96,7 +97,7 @@ export function createApiClient({
 
   async function request<T>(
     path: string,
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
     requestBody?: unknown,
   ): Promise<T> {
     const response = await send(path, method, 'application/json', requestBody);
@@ -119,6 +120,7 @@ export function createApiClient({
   return {
     get: <T>(path: string) => request<T>(path, 'GET'),
     post: <T>(path: string, body: unknown) => request<T>(path, 'POST', body),
+    put: <T>(path: string, body: unknown) => request<T>(path, 'PUT', body),
     patch: <T>(path: string, body: unknown) => request<T>(path, 'PATCH', body),
     async delete(path) {
       const response = await send(path, 'DELETE', 'application/json');

@@ -92,6 +92,25 @@ describe('createApiClient', () => {
     expect(init?.body).toBe(JSON.stringify({ name: 'Lunch' }));
   });
 
+  it('replaces a resource with PUT using the signed-in session', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, { data: { questions: ['What changed?'] } }),
+    );
+    const path = '/api/quick-questions';
+
+    await expect(
+      clientWith(fetchImpl).put(path, { questions: ['What changed?'] }),
+    ).resolves.toEqual({
+      questions: ['What changed?'],
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('http://localhost:3000' + path);
+    expect(init?.method).toBe('PUT');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-123');
+    expect(init?.body).toBe(JSON.stringify({ questions: ['What changed?'] }));
+  });
+
   it('deletes with the session token and accepts an empty 204 response', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
     const path = '/api/analysis-targets/target-1';

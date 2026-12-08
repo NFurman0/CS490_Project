@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del
 const reviewSummary = vi.hoisted(() => ({ get: vi.fn() }));
 const reviewDataset = vi.hoisted(() => ({ get: vi.fn() }));
 const qaHistory = vi.hoisted(() => ({ get: vi.fn() }));
+const quickQuestions = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock('../../../lib/api-context', () => ({
   useApi: () => api,
@@ -19,7 +20,7 @@ vi.mock('../../reviews/api', () => ({
 }));
 vi.mock('../../qa/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../qa/api')>();
-  return { ...actual, getQaHistory: qaHistory.get };
+  return { ...actual, getQaHistory: qaHistory.get, loadQuickQuestions: quickQuestions.get };
 });
 
 const target = {
@@ -91,6 +92,9 @@ describe('TargetWorkspacePage', () => {
     reviewDataset.get.mockReset();
     qaHistory.get.mockReset();
     qaHistory.get.mockResolvedValue([]);
+    quickQuestions.get
+      .mockReset()
+      .mockResolvedValue({ isSetUp: false, questions: [], suggestions: [] });
     reviewDataset.get.mockResolvedValue({
       target: { id: target.id, name: target.name, platform: 'google_maps' },
       reviews: [],
@@ -105,6 +109,136 @@ describe('TargetWorkspacePage', () => {
       target: { id: target.id, name: target.name, platform: 'google_maps' },
       reviewCount: 12,
       averageRating: 4.25,
+    });
+  });
+
+  describe('saved quick questions', () => {
+    const questions = ['How is the coffee?', 'What about service?'];
+    function openWorkspace(options = { isSetUp: true, questions }) {
+      api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
+      quickQuestions.get.mockResolvedValue(options);
+      renderPage();
+    }
+
+    it('sends the selection sequentially in saved order, shows progress, and adds each answer', async () => {
+      let finishFirst!: (value: ReturnType<typeof savedQuestion>) => void;
+      api.post
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishFirst = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(savedQuestion('second'));
+      openWorkspace();
+      const picker = within(await screen.findByRole('group', { name: 'Quick questions' }));
+      const first = picker.getByRole('button', { name: questions[0] });
+      fireEvent.click(picker.getByRole('button', { name: questions[1] }));
+      fireEvent.click(first);
+      fireEvent.click(screen.getByRole('button', { name: 'Ask 2 questions' }));
+      expect(first).toBeDisabled();
+      expect(screen.getByText('Asking 1 of 2…')).toBeInTheDocument();
+      expect(api.post.mock.calls).toEqual([
+        ['/api/analysis-targets/target-1/qa', { question: questions[0] }],
+      ]);
+      await act(async () => finishFirst(savedQuestion('first')));
+      await screen.findByText('second saved answer.');
+      expect(api.post.mock.calls[1]).toEqual([
+        '/api/analysis-targets/target-1/qa',
+        { question: questions[1] },
+      ]);
+      const history = within(screen.getByRole('list', { name: 'Question history' })).getAllByRole(
+        'listitem',
+      );
+      expect(history).toHaveLength(2);
+      expect(history[0]).toHaveTextContent(questions[1]!);
+      expect(history[1]).toHaveTextContent(questions[0]!);
+    });
+
+    it('clears selected buttons when the user types, including after the input is emptied', async () => {
+      openWorkspace();
+      fireEvent.click(await screen.findByRole('button', { name: questions[0] }));
+      const input = screen.getByRole('textbox', { name: 'Your question' });
+      fireEvent.change(input, { target: { value: 'My own question' } });
+      expect(screen.queryByRole('group', { name: 'Quick questions' })).toBeNull();
+      fireEvent.change(input, { target: { value: '' } });
+      expect(screen.getByRole('button', { name: questions[0] })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(screen.getByRole('button', { name: 'Ask question' })).toBeDisabled();
+    });
+
+    it('names the failed question and still saves the next answer', async () => {
+      api.post
+        .mockRejectedValueOnce(new Error('provider failed'))
+        .mockResolvedValueOnce(savedQuestion('second'));
+      openWorkspace();
+      for (const question of questions)
+        fireEvent.click(await screen.findByRole('button', { name: question }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ask 2 questions' }));
+      await screen.findByText('second saved answer.');
+      expect(screen.getByRole('alert')).toHaveTextContent(questions[0]!);
+    });
+
+    it('shows the setup prompt for a new user', async () => {
+      openWorkspace({ isSetUp: false, questions: [] });
+      expect(await screen.findByRole('link', { name: 'Set up quick questions' })).toHaveAttribute(
+        'href',
+        '/quick-questions',
+      );
+      expect(screen.queryByRole('group', { name: 'Quick questions' })).toBeNull();
+    });
+
+    it('keeps an intentionally empty saved list distinct from first-time setup', async () => {
+      openWorkspace({ isSetUp: true, questions: [] });
+      const input = await screen.findByRole('textbox', { name: 'Your question' });
+      await waitFor(() => expect(input).toBeEnabled());
+      expect(screen.queryByText(/Set up quick questions/)).toBeNull();
+      expect(screen.getByRole('link', { name: 'Edit quick questions' })).toHaveAttribute(
+        'href',
+        '/quick-questions',
+      );
+      expect(screen.queryByRole('group', { name: 'Quick questions' })).toBeNull();
+    });
+
+    it('stops the remaining batch when the user changes analysis', async () => {
+      let finish!: (value: ReturnType<typeof savedQuestion>) => void;
+      api.post.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      openWorkspace();
+      for (const question of questions)
+        fireEvent.click(await screen.findByRole('button', { name: question }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ask 2 questions' }));
+      api.get
+        .mockResolvedValueOnce({ ...target, id: 'target-2', name: 'Second cafe' })
+        .mockResolvedValueOnce(null);
+      fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
+      await screen.findByRole('heading', { name: 'Second cafe' });
+      await act(async () => finish(savedQuestion('first')));
+      expect(api.post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('first saved answer.')).toBeNull();
+    });
+
+    it('disables quick questions when there are no saved reviews', async () => {
+      reviewSummary.get.mockResolvedValue(emptySummary);
+      openWorkspace();
+      expect(await screen.findByRole('button', { name: questions[0] })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Ask question' })).toBeDisabled();
+    });
+
+    it('keeps typed Q&A working if the saved list cannot load', async () => {
+      quickQuestions.get.mockRejectedValueOnce(new Error('unavailable'));
+      api.post.mockResolvedValueOnce(savedQuestion('typed'));
+      openWorkspace();
+      await screen.findByText(/Quick questions could not be loaded/);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
+        target: { value: 'Typed question?' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Ask question' }));
+      expect(await screen.findByText('typed saved answer.')).toBeVisible();
     });
   });
 
@@ -694,14 +828,14 @@ describe('TargetWorkspacePage', () => {
     expect(screen.queryByText(/0 reviews edited in this run/)).not.toBeInTheDocument();
   });
 
-  it('warns only a historical answer with a review edited after it was asked', async () => {
+  it('shows newest Q&A first and warns only an older answer with an edited review', async () => {
     const entry = (id: string, hasEditedReview: boolean) => ({
       id,
-      question: 'What did reviewers say?',
-      createdAt: '2026-12-01T00:00:00.000Z',
+      question: `${id} question?`,
+      createdAt: id === 'old' ? '2026-12-01T00:00:00.000Z' : '2026-12-02T00:00:00.000Z',
       target: { id: target.id, name: target.name, platform: 'google_maps' },
       outcome: 'grounded_answer',
-      answer: 'Saved answer.',
+      answer: `${id} saved answer.`,
       reviewCount: 1,
       context: { reviewsUsed: 1, truncated: false },
       evidence: [],
@@ -712,13 +846,18 @@ describe('TargetWorkspacePage', () => {
     api.get.mockResolvedValueOnce(target).mockResolvedValueOnce(succeededRun);
     renderPage();
     const history = await screen.findByRole('list', { name: 'Question history' });
+    const items = within(history).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('new question?');
+    expect(items[0]).toHaveTextContent('new saved answer.');
+    expect(items[1]).toHaveTextContent('old question?');
+    expect(items[1]).toHaveTextContent('old saved answer.');
     const responses = within(history).getAllByRole('region', { name: 'ReviewLens response' });
     expect(
-      within(responses[0]!).getByText('This review has been edited. Answer may differ.'),
-    ).toBeInTheDocument();
-    expect(
-      within(responses[1]!).queryByText('This review has been edited. Answer may differ.'),
+      within(responses[0]!).queryByText('This review has been edited. Answer may differ.'),
     ).not.toBeInTheDocument();
+    expect(
+      within(responses[1]!).getByText('This review has been edited. Answer may differ.'),
+    ).toBeInTheDocument();
   });
 
   it('keeps the rating supplied with an older answer while the current review has new stars', async () => {
@@ -1263,7 +1402,7 @@ describe('TargetWorkspacePage', () => {
       sourceUrl: 'https://maps.google.com/?cid=456',
     };
 
-    it('restores questions in ask order and replaces history when switching targets', async () => {
+    it('restores newest questions first and replaces history when switching targets', async () => {
       const historyEntry = (
         id: string,
         analysisTarget: typeof target,
@@ -1339,16 +1478,16 @@ describe('TargetWorkspacePage', () => {
           .getAllByRole('listitem')
           .map((item) => item.textContent),
       ).toEqual([
-        expect.stringContaining(targetAHistory[0]!.question),
         expect.stringContaining(targetAHistory[1]!.question),
+        expect.stringContaining(targetAHistory[0]!.question),
       ]);
       expect(
         within(historyA)
           .getAllByRole('listitem')
           .map((item) => item.textContent),
       ).toEqual([
-        expect.stringContaining('Battery life is praised.'),
         expect.stringContaining('Some reviewers noticed a change.'),
+        expect.stringContaining('Battery life is praised.'),
       ]);
 
       fireEvent.click(screen.getByRole('link', { name: 'Other target' }));
