@@ -39,6 +39,24 @@ function appAs(clerkUserId: string | null, fake = createFakeQaModel()) {
 describe.skipIf(!hasTestDatabase)('Q&A history API (database)', () => {
   beforeEach(resetDatabase);
 
+  it('reopens quick questions in saved-list order and refuses a different owner', async () => {
+    const { target } = await seedTargetWithReviews('clerk_a', 'Cafe', [
+      { text: 'Good coffee and service.', rating: 5 },
+    ]);
+    const questions = ['How is the coffee?', 'How is the service?'];
+    const { app } = appAs('clerk_a');
+    for (const question of questions) {
+      await request(app).post(qaUrl(target.id)).send({ question }).expect(200);
+    }
+    const { app: otherUser, fake } = appAs('clerk_b');
+    await request(otherUser).post(qaUrl(target.id)).send({ question: questions[0] }).expect(404);
+    expect(fake.requests).toHaveLength(0);
+    const reopened = await request(appAs('clerk_a').app).get(qaUrl(target.id)).expect(200);
+    expect(
+      qaHistoryResponseSchema.parse(reopened.body).data.map((entry) => entry.question),
+    ).toEqual(questions);
+  });
+
   afterAll(async () => {
     await testPrisma.$disconnect();
   });
