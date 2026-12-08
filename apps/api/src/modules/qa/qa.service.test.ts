@@ -86,7 +86,7 @@ function setup(reviewRows: Review[] = storedReviews, contextTokenBudget?: number
     logger,
     contextTokenBudget,
   });
-  return { fake, service, findById, findByTarget, logger };
+  return { fake, service, findById, findByTarget, logger, history };
 }
 
 async function captureAppError(promise: Promise<unknown>): Promise<AppError> {
@@ -394,6 +394,7 @@ describe('Q&A orchestration (deterministic harness)', () => {
     );
     expect(request.systemPrompt).toContain('Copper Kettle Cafe');
     expect(request.systemPrompt).toContain('Google Maps');
+    expect(request.systemPrompt).toContain('Never include review ids');
     expect(request.target).toEqual({ name: 'Copper Kettle Cafe', platform: 'GOOGLE_MAPS' });
     expect(request.question).toBe('What do people like?');
   });
@@ -695,5 +696,66 @@ describe('relevant reviews', () => {
     const error = await captureAppError(service.ask(OWNER, TARGET_ID, 'Question?'));
 
     expect(error.code).toBe('AI_SERVICE_UNAVAILABLE');
+  });
+});
+
+describe('review IDs in the answer text', () => {
+  const A = '3cd94175-b5c4-4b79-9e23-b5c6898ee1b3';
+  const B = '8842e5d3-2e67-4c88-b0e9-d3ea68c3a33e';
+  const dataset = [review(A, 'The sandwiches are super tasty.', 5), review(B, 'Food was dry.', 2)];
+
+  it('removes them from the answer users see and the saved history, keeping the citations', async () => {
+    const { fake, service, logger, history } = setup(dataset);
+    const create = vi.spyOn(history, 'create');
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: `Reviews of the food are mixed: some praise it (e.g., ${A}), others call it dry (e.g., ${B}).`,
+      evidence: [
+        { reviewId: A, quote: 'super tasty' },
+        { reviewId: B, quote: 'Food was dry' },
+      ],
+      relevantReviewIds: [A, B],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'How is the food?');
+
+    const cleaned = 'Reviews of the food are mixed: some praise it, others call it dry.';
+    expect(result.answer).toBe(cleaned);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ answer: cleaned }));
+    // The IDs stay in the structured citations, where the app shows the reviews.
+    expect(result.evidence.map((item) => item.reviewId)).toEqual([A, B]);
+    expect(result.relevantReviews.map((item) => item.reviewId)).toEqual([A, B]);
+    // Counts only: the removed IDs are not logged.
+    expect(logger.warn).toHaveBeenCalledWith(
+      { targetId: TARGET_ID, removedIds: 2 },
+      'Removed review IDs from the Q&A answer text',
+    );
+  });
+
+  it('also removes them from an insufficient-evidence answer', async () => {
+    const { fake, service } = setup(dataset);
+    fake.respondWith({
+      outcome: 'insufficient_evidence',
+      answer: `No supplied review mentions parking (${A}, ${B} discuss food only).`,
+      evidence: [],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'Is parking easy?');
+
+    expect(result.answer).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/i);
+  });
+
+  it('leaves an answer without IDs unchanged and logs nothing', async () => {
+    const { fake, service, logger } = setup(dataset);
+    fake.respondWith({
+      outcome: 'grounded_answer',
+      answer: 'Reviews of the food are mixed (2 of 2 supplied reviews).',
+      evidence: [{ reviewId: A, quote: 'super tasty' }],
+    });
+
+    const result = await service.ask(OWNER, TARGET_ID, 'How is the food?');
+
+    expect(result.answer).toBe('Reviews of the food are mixed (2 of 2 supplied reviews).');
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 });

@@ -39,7 +39,8 @@ export const RESPONSE_SCHEMA = {
     },
     answer: {
       type: 'STRING',
-      description: 'The answer, or a short explanation of the limitation or refusal, for the user.',
+      description:
+        'The answer, or a short explanation of the limitation or refusal, for the user, in plain language. Never include review ids.',
     },
     evidence: {
       type: 'ARRAY',
