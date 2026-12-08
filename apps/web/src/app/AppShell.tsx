@@ -1,5 +1,6 @@
 import { Show, useAuth } from '@clerk/react';
 import { Link, Outlet } from 'react-router';
+import rlnzLogo from '../assets/rlnz-drawing.png';
 import { AccountControls } from '../features/auth/components/AccountControls';
 import { RecentTargets } from '../features/targets/components/RecentTargets';
 
@@ -16,7 +17,7 @@ export function AppShell() {
     <div className="shell">
       <header className="shell-header">
         <Link to="/" className="wordmark">
-          ReviewLens
+          <img src={rlnzLogo} alt="ReviewLens" />
         </Link>
         <div className="header-actions">
           <Show when="signed-in">
